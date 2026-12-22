@@ -26,6 +26,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 class PlaylistRepository(
     private val db: SmartViewDatabase,
@@ -37,6 +38,20 @@ class PlaylistRepository(
     private val m3u = M3uParser(okHttpClient)
     private val xmltv = XmltvParser(okHttpClient)
     private val tokenMutex = Mutex()
+    // Tracks next remote Stalker page per "$playlistId|$contentType|$categoryId" (null = exhausted)
+    private val nextPageByKey = ConcurrentHashMap<String, Int>()
+    private val exhaustedKeys = ConcurrentHashMap.newKeySet<String>()
+
+    private fun pageKey(playlistId: Long, contentType: String, categoryId: String?): String {
+        val cat = if (categoryId.isNullOrBlank() || categoryId == ALL_CAT) ALL_CAT else categoryId
+        return "$playlistId|$contentType|$cat"
+    }
+
+    private fun clearPaginationForPlaylist(playlistId: Long) {
+        val prefix = "$playlistId|"
+        nextPageByKey.keys.removeAll { it.startsWith(prefix) }
+        exhaustedKeys.removeAll { it.startsWith(prefix) }
+    }
 
     fun observePlaylists(): Flow<List<PlaylistEntity>> = db.playlistDao().observeAll()
     fun observeActivePlaylist(): Flow<PlaylistEntity?> = db.playlistDao().observeActive()
@@ -126,6 +141,7 @@ class PlaylistRepository(
         try {
             when (playlist.type) {
                 PlaylistType.STALKER -> {
+                    clearPaginationForPlaylist(playlist.id)
                     emit(SyncProgress("Authenticating Stalker Portal…"))
                     val token = ensureStalkerToken(playlist, forceRefresh = true)
 
@@ -139,36 +155,142 @@ class PlaylistRepository(
                     db.channelDao().deleteByPlaylist(playlist.id)
                     channels.chunked(1500).forEach { db.channelDao().upsertAll(it) }
 
-                    emit(SyncProgress("Syncing Movie categories…", channels.size))
-                    val vodCats = stalker.getVodCategories(playlist, token, "vod")
+                    // Fetch ALL VOD + Series categories and strictly separate them
+                    emit(SyncProgress("Syncing Movie & Series categories…", channels.size))
+                    val rawVodCats = stalker.getVodCategories(playlist, token, "vod")
+                    val rawSeriesCats = stalker.getVodCategories(playlist, token, "series")
+                    val combinedCats = (rawVodCats + rawSeriesCats)
+                        .distinctBy { "${it.contentType}|${it.remoteId}" }
+                    val movieCats = combinedCats.filter { it.contentType == ContentType.MOVIE }
+                    val seriesCats = combinedCats.filter { it.contentType == ContentType.SERIES }
+                    val catNameLookup = combinedCats.associate { it.remoteId to it.name }
+
                     db.categoryDao().deleteByType(playlist.id, ContentType.MOVIE)
-                    db.categoryDao().upsertAll(vodCats)
-
-                    db.mediaItemDao().deleteByType(playlist.id, ContentType.MOVIE)
-                    var movieTotal = 0
-                    stalker.fetchCatalogPaged(playlist, token, "vod") { batch ->
-                        db.mediaItemDao().upsertAll(batch)
-                        movieTotal += batch.size
-                    }
-                    emit(SyncProgress("Movies synced ($movieTotal)…", channels.size + movieTotal))
-
-                    emit(SyncProgress("Syncing Series categories…", channels.size + movieTotal))
-                    val seriesCats = stalker.getVodCategories(playlist, token, "series")
                     db.categoryDao().deleteByType(playlist.id, ContentType.SERIES)
+                    db.categoryDao().upsertAll(movieCats)
                     db.categoryDao().upsertAll(seriesCats)
 
+                    // Clear old cached VOD items so strict separation + Hindi priority apply cleanly
+                    db.mediaItemDao().deleteByType(playlist.id, ContentType.MOVIE)
                     db.mediaItemDao().deleteByType(playlist.id, ContentType.SERIES)
-                    var seriesTotal = 0
-                    stalker.fetchCatalogPaged(playlist, token, "series") { batch ->
-                        db.mediaItemDao().upsertAll(batch)
-                        seriesTotal += batch.size
+
+                    var movieCount = 0
+                    var seriesCount = 0
+
+                    // Step 1: Preload ~250-300 Hindi Movie items FIRST
+                    emit(SyncProgress("Loading Hindi Movies first…", channels.size))
+                    val hindiMovieCats = movieCats.filter { it.isHindi }.take(3)
+                    for (cat in hindiMovieCats) {
+                        if (movieCount >= INITIAL_VOD_TARGET) break
+                        val res = runCatching {
+                            stalker.fetchCatalogBatch(
+                                playlist = playlist,
+                                token = token,
+                                stalkerType = "vod",
+                                categoryId = cat.remoteId,
+                                categoryNameLookup = catNameLookup,
+                                startPage = 1,
+                                maxPages = 10
+                            )
+                        }.getOrNull() ?: continue
+                        if (res.items.isNotEmpty()) {
+                            db.mediaItemDao().upsertAll(res.items)
+                            movieCount += res.items.count { it.contentType == ContentType.MOVIE }
+                            seriesCount += res.items.count { it.contentType == ContentType.SERIES }
+                        }
+                        if (res.nextPage != null) {
+                            nextPageByKey[pageKey(playlist.id, ContentType.MOVIE, cat.remoteId)] = res.nextPage
+                        } else {
+                            exhaustedKeys.add(pageKey(playlist.id, ContentType.MOVIE, cat.remoteId))
+                        }
+                    }
+
+                    // Top up Movies to ~250-300 from ALL VOD feed (strictly routed into MOVIE vs SERIES)
+                    if (movieCount < INITIAL_VOD_TARGET) {
+                        val neededPages = ((INITIAL_VOD_TARGET - movieCount) / 14).coerceIn(6, 22)
+                        val res = runCatching {
+                            stalker.fetchCatalogBatch(
+                                playlist = playlist,
+                                token = token,
+                                stalkerType = "vod",
+                                categoryId = null,
+                                categoryNameLookup = catNameLookup,
+                                startPage = 1,
+                                maxPages = neededPages
+                            )
+                        }.getOrNull()
+                        if (res != null) {
+                            if (res.items.isNotEmpty()) {
+                                db.mediaItemDao().upsertAll(res.items)
+                                movieCount += res.items.count { it.contentType == ContentType.MOVIE }
+                                seriesCount += res.items.count { it.contentType == ContentType.SERIES }
+                            }
+                            if (res.nextPage != null) {
+                                nextPageByKey[pageKey(playlist.id, ContentType.MOVIE, ALL_CAT)] = res.nextPage
+                            } else {
+                                exhaustedKeys.add(pageKey(playlist.id, ContentType.MOVIE, ALL_CAT))
+                            }
+                        }
+                    }
+
+                    // Step 2: Preload ~250-300 Hindi Series items FIRST
+                    emit(SyncProgress("Loading Hindi Series first ($movieCount Movies)…", channels.size + movieCount))
+                    val hindiSeriesCats = seriesCats.filter { it.isHindi }.take(3)
+                    for (cat in hindiSeriesCats) {
+                        if (seriesCount >= INITIAL_VOD_TARGET) break
+                        val res = runCatching {
+                            stalker.fetchCatalogBatch(
+                                playlist = playlist,
+                                token = token,
+                                stalkerType = "series",
+                                categoryId = cat.remoteId,
+                                categoryNameLookup = catNameLookup,
+                                startPage = 1,
+                                maxPages = 10
+                            )
+                        }.getOrNull() ?: continue
+                        if (res.items.isNotEmpty()) {
+                            db.mediaItemDao().upsertAll(res.items)
+                            seriesCount += res.items.count { it.contentType == ContentType.SERIES }
+                        }
+                        if (res.nextPage != null) {
+                            nextPageByKey[pageKey(playlist.id, ContentType.SERIES, cat.remoteId)] = res.nextPage
+                        } else {
+                            exhaustedKeys.add(pageKey(playlist.id, ContentType.SERIES, cat.remoteId))
+                        }
+                    }
+
+                    if (seriesCount < INITIAL_VOD_TARGET) {
+                        val neededPages = ((INITIAL_VOD_TARGET - seriesCount) / 14).coerceIn(6, 22)
+                        val res = runCatching {
+                            stalker.fetchCatalogBatch(
+                                playlist = playlist,
+                                token = token,
+                                stalkerType = "series",
+                                categoryId = null,
+                                categoryNameLookup = catNameLookup,
+                                startPage = 1,
+                                maxPages = neededPages
+                            )
+                        }.getOrNull()
+                        if (res != null) {
+                            if (res.items.isNotEmpty()) {
+                                db.mediaItemDao().upsertAll(res.items)
+                                seriesCount += res.items.count { it.contentType == ContentType.SERIES }
+                            }
+                            if (res.nextPage != null) {
+                                nextPageByKey[pageKey(playlist.id, ContentType.SERIES, ALL_CAT)] = res.nextPage
+                            } else {
+                                exhaustedKeys.add(pageKey(playlist.id, ContentType.SERIES, ALL_CAT))
+                            }
+                        }
                     }
 
                     db.playlistDao().updateLastSynced(playlist.id, System.currentTimeMillis())
                     emit(
                         SyncProgress(
-                            "Done: ${channels.size} Live, $movieTotal Movies, $seriesTotal Series",
-                            channels.size + movieTotal + seriesTotal,
+                            "Ready: ${channels.size} Live, $movieCount Movies, $seriesCount Series (scroll down to load more)",
+                            channels.size + movieCount + seriesCount,
                             done = true
                         )
                     )
@@ -364,17 +486,127 @@ class PlaylistRepository(
         return fetched
     }
 
-    // Fast FTS4 search across 200,000-300,000 Movies or Series
+    suspend fun countCachedMediaInCategory(playlistId: Long, contentType: String, categoryId: String): Int {
+        return db.mediaItemDao().countByCategory(playlistId, contentType, categoryId)
+    }
+
+    /**
+     * Fetches the next remote Stalker batch for lazy infinite scrolling across
+     * 200,000-300,000 Movies or Series. Returns the number of newly imported items
+     * matching [contentType], or 0 when exhausted / not applicable.
+     */
+    suspend fun fetchMoreRemoteMedia(
+        playlistId: Long,
+        contentType: String,
+        categoryId: String?,
+        maxPages: Int = 12
+    ): Int {
+        if (categoryId == FAVORITES_CAT) return 0
+        val playlist = db.playlistDao().getById(playlistId) ?: return 0
+        if (playlist.type != PlaylistType.STALKER) return 0
+
+        val key = pageKey(playlistId, contentType, categoryId)
+        if (exhaustedKeys.contains(key)) return 0
+
+        val startPage = nextPageByKey[key] ?: 1
+        val stalkerType = if (contentType == ContentType.SERIES) "series" else "vod"
+        val remoteCat = if (categoryId.isNullOrBlank() || categoryId == ALL_CAT) null else categoryId
+        val catLookup = db.categoryDao()
+            .getCategories(playlistId, contentType, includeAdult = true)
+            .associate { it.remoteId to it.name }
+
+        val res = runCatching {
+            withStalkerAuth(playlist) { token ->
+                stalker.fetchCatalogBatch(
+                    playlist = playlist,
+                    token = token,
+                    stalkerType = stalkerType,
+                    categoryId = remoteCat,
+                    categoryNameLookup = catLookup,
+                    startPage = startPage,
+                    maxPages = maxPages
+                )
+            }
+        }.getOrElse {
+            // If `type=series` endpoint fails on a mixed portal, fall back to `type=vod`
+            if (stalkerType == "series") {
+                runCatching {
+                    withStalkerAuth(playlist) { token ->
+                        stalker.fetchCatalogBatch(
+                            playlist = playlist,
+                            token = token,
+                            stalkerType = "vod",
+                            categoryId = remoteCat,
+                            categoryNameLookup = catLookup,
+                            startPage = startPage,
+                            maxPages = maxPages
+                        )
+                    }
+                }.getOrNull()
+            } else {
+                null
+            }
+        } ?: return 0
+
+        if (res.items.isNotEmpty()) {
+            db.mediaItemDao().upsertAll(res.items)
+        }
+        if (res.nextPage != null) {
+            nextPageByKey[key] = res.nextPage
+        } else {
+            exhaustedKeys.add(key)
+            nextPageByKey.remove(key)
+        }
+        return res.items.count { it.contentType == contentType }
+    }
+
+    // Fast hybrid search: local FTS4 (instant) + Stalker remote search across 200k-300k items
     suspend fun searchMedia(playlistId: Long, contentType: String, query: String, limit: Int = 150): List<MediaItemEntity> {
         val fts = toFtsPrefixQuery(query)
-        if (fts.isBlank()) return emptyList()
-        return db.mediaItemDao().searchFts(
-            playlistId = playlistId,
-            contentType = contentType,
-            ftsQuery = fts,
-            includeAdult = ParentalManager.shouldShowAdult(settings),
-            limit = limit
-        )
+        val local = if (fts.isNotBlank()) {
+            db.mediaItemDao().searchFts(
+                playlistId = playlistId,
+                contentType = contentType,
+                ftsQuery = fts,
+                includeAdult = ParentalManager.shouldShowAdult(settings),
+                limit = limit
+            )
+        } else {
+            emptyList()
+        }
+
+        val playlist = db.playlistDao().getById(playlistId)
+        if (playlist?.type == PlaylistType.STALKER && query.trim().length >= 2) {
+            val stalkerType = if (contentType == ContentType.SERIES) "series" else "vod"
+            val catLookup = (
+                db.categoryDao().getCategories(playlistId, ContentType.MOVIE, true) +
+                    db.categoryDao().getCategories(playlistId, ContentType.SERIES, true)
+                ).associate { it.remoteId to it.name }
+            val remote = runCatching {
+                withStalkerAuth(playlist) { token ->
+                    stalker.fetchCatalogBatch(
+                        playlist = playlist,
+                        token = token,
+                        stalkerType = stalkerType,
+                        categoryNameLookup = catLookup,
+                        searchQuery = query.trim(),
+                        startPage = 1,
+                        maxPages = 6
+                    ).items
+                }
+            }.getOrDefault(emptyList())
+            if (remote.isNotEmpty()) {
+                db.mediaItemDao().upsertAll(remote)
+            }
+            val remoteMatches = remote.filter { it.contentType == contentType }
+            val includeAdult = ParentalManager.shouldShowAdult(settings)
+            return (local + remoteMatches)
+                .filter { includeAdult || !it.isAdult }
+                .distinctBy { it.remoteId }
+                .sortedWith(compareByDescending<MediaItemEntity> { it.isHindi }.thenBy { it.title.lowercase(Locale.ROOT) })
+                .take(limit)
+        }
+        return local
     }
 
     suspend fun searchChannels(playlistId: Long, query: String, limit: Int = 150): List<ChannelEntity> {
@@ -561,5 +793,6 @@ class PlaylistRepository(
     companion object {
         const val ALL_CAT = "__ALL__"
         const val FAVORITES_CAT = "__FAVORITES__"
+        const val INITIAL_VOD_TARGET = 260
     }
 }

@@ -350,46 +350,63 @@ class StalkerClient(
     }
 
     suspend fun getVodCategories(playlist: PlaylistEntity, token: String, type: String): List<CategoryEntity> {
-        val resp = executeJson(playlist, token, mapOf("type" to type, "action" to "get_categories"))
+        val resp = runCatching {
+            executeJson(playlist, token, mapOf("type" to type, "action" to "get_categories"))
+        }.getOrNull() ?: return emptyList()
         val arr = resp.getAsJsonArray("js") ?: return emptyList()
-        val contentType = if (type == "series") ContentType.SERIES else ContentType.MOVIE
         return arr.mapIndexedNotNull { idx, el ->
             val obj = el.asJsonObjectOrNull() ?: return@mapIndexedNotNull null
             val id = obj.str("id")
             val title = obj.str("title")
             if (id.isBlank() || id == "*" || title.isBlank()) return@mapIndexedNotNull null
+            // Strict compartment separation: categories mentioning series go to SERIES, otherwise follow endpoint type
+            val contentType = when {
+                type == "series" -> ContentType.SERIES
+                CatalogClassifier.isSeriesCategory(title) -> ContentType.SERIES
+                else -> ContentType.MOVIE
+            }
             CategoryEntity(
                 playlistId = playlist.id,
                 remoteId = id,
                 name = title,
                 contentType = contentType,
                 sortOrder = idx,
-                isAdult = obj.int("censored") == 1 || ParentalManager.looksAdult(title)
+                isAdult = obj.int("censored") == 1 || ParentalManager.looksAdult(title),
+                isHindi = CatalogClassifier.isHindi(title)
             )
         }
     }
 
+    data class CatalogBatchResult(
+        val items: List<MediaItemEntity>,
+        val nextPage: Int?,
+        val totalItems: Int
+    )
+
     /**
-     * Streams paginated Stalker VOD/Series items into [onBatch] so large catalogs
-     * can be imported with low RAM usage. Deduplicates page loops for portals
-     * that ignore the `p` parameter.
+     * Fetches a bounded range of Stalker VOD/Series pages starting at [startPage].
+     * Strictly separates every item into [ContentType.MOVIE] or [ContentType.SERIES]
+     * even when a portal mixes them under `type=vod`, and marks Hindi priority items.
      */
-    suspend fun fetchCatalogPaged(
+    suspend fun fetchCatalogBatch(
         playlist: PlaylistEntity,
         token: String,
         stalkerType: String, // "vod" or "series"
         categoryId: String? = null,
-        maxPages: Int = 500,
-        onBatch: suspend (List<MediaItemEntity>) -> Unit
-    ): Int {
-        val contentType = if (stalkerType == "series") ContentType.SERIES else ContentType.MOVIE
-        var page = 1
-        var totalImported = 0
-        var totalItems = Int.MAX_VALUE
+        categoryNameLookup: Map<String, String> = emptyMap(),
+        searchQuery: String? = null,
+        startPage: Int = 1,
+        maxPages: Int = 20
+    ): CatalogBatchResult {
+        val collected = mutableListOf<MediaItemEntity>()
+        var page = startPage.coerceAtLeast(1)
+        var pagesFetched = 0
+        var totalItems = 0
         var pageSize = 14
         var lastFirstId = ""
+        var reachedEnd = false
 
-        while (page <= maxPages && totalImported < totalItems) {
+        while (pagesFetched < maxPages) {
             val params = buildMap {
                 put("type", stalkerType)
                 put("action", "get_ordered_list")
@@ -398,57 +415,129 @@ class StalkerClient(
                 if (!categoryId.isNullOrBlank()) {
                     put("category", categoryId)
                 }
+                if (!searchQuery.isNullOrBlank()) {
+                    put("search", searchQuery.trim())
+                }
             }
             val resp = executeJson(playlist, token, params)
-            val js = resp.getAsJsonObject("js") ?: break
+            val js = resp.getAsJsonObject("js") ?: run {
+                reachedEnd = true
+                break
+            }
             val reportedTotal = js.int("total_items")
             if (reportedTotal > 0) totalItems = reportedTotal
             val maxItems = js.int("max_page_items")
             if (maxItems > 0) pageSize = maxItems
-            val arr = js.getAsJsonArray("data") ?: break
-            if (arr.size() == 0) break
+            val arr = js.getAsJsonArray("data") ?: run {
+                reachedEnd = true
+                break
+            }
+            if (arr.size() == 0) {
+                reachedEnd = true
+                break
+            }
 
             val firstId = arr[0].asJsonObjectOrNull()?.str("id").orEmpty()
-            if (firstId.isNotBlank() && firstId == lastFirstId) break
+            if (firstId.isNotBlank() && firstId == lastFirstId) {
+                reachedEnd = true
+                break
+            }
             lastFirstId = firstId
 
-            val batch = arr.mapNotNull { el ->
-                val obj = el.asJsonObjectOrNull() ?: return@mapNotNull null
+            arr.forEach { el ->
+                val obj = el.asJsonObjectOrNull() ?: return@forEach
                 val id = obj.str("id")
                 val title = obj.str("name").ifBlank { obj.str("o_name") }
-                if (id.isBlank() || title.isBlank()) return@mapNotNull null
-                val isSeriesItem = obj.int("is_series") == 1 || stalkerType == "series"
-                // Enforce strict separation between Movies and Series
-                val resolvedType = if (isSeriesItem) ContentType.SERIES else ContentType.MOVIE
-                if (resolvedType != contentType) return@mapNotNull null
+                if (id.isBlank() || title.isBlank()) return@forEach
 
-                MediaItemEntity(
-                    playlistId = playlist.id,
-                    remoteId = id,
-                    contentType = contentType,
-                    title = title,
-                    categoryId = obj.str("category_id"),
-                    posterUrl = resolveLogoUrl(playlist, obj.str("screenshot_uri")),
-                    year = obj.str("year"),
-                    rating = obj.str("rating_imdb").ifBlank { obj.str("rating_kinopoisk") },
-                    plot = obj.str("description"),
-                    cast = obj.str("actors"),
-                    director = obj.str("director"),
-                    genre = obj.str("genres_str"),
-                    durationSeconds = obj.int("time") * 60,
-                    cmd = obj.str("cmd"),
-                    isAdult = obj.int("censored") == 1 || ParentalManager.looksAdult(title),
-                    addedAt = parseAddedTimestamp(obj.str("added"))
+                val catId = obj.str("category_id").ifBlank { categoryId.orEmpty() }
+                val catName = categoryNameLookup[catId].orEmpty()
+                val genre = obj.str("genres_str")
+                val isSeriesArray = obj.get("series")?.let { it.isJsonArray && it.asJsonArray.size() > 0 } == true
+                val isSeriesFlag = obj.int("is_series") == 1 ||
+                    obj.str("is_series").equals("true", ignoreCase = true) ||
+                    obj.str("is_series") == "1"
+                val isSeriesItem = stalkerType == "series" ||
+                    isSeriesFlag ||
+                    isSeriesArray ||
+                    CatalogClassifier.isSeriesCategory(catName) ||
+                    CatalogClassifier.isSeriesTitle(title)
+                val resolvedType = if (isSeriesItem) ContentType.SERIES else ContentType.MOVIE
+                val isHindi = CatalogClassifier.isHindi(title, catName, genre)
+
+                collected.add(
+                    MediaItemEntity(
+                        playlistId = playlist.id,
+                        remoteId = id,
+                        contentType = resolvedType,
+                        title = title,
+                        categoryId = catId,
+                        posterUrl = resolveLogoUrl(playlist, obj.str("screenshot_uri")),
+                        year = obj.str("year"),
+                        rating = obj.str("rating_imdb").ifBlank { obj.str("rating_kinopoisk") },
+                        plot = obj.str("description"),
+                        cast = obj.str("actors"),
+                        director = obj.str("director"),
+                        genre = genre,
+                        durationSeconds = obj.int("time") * 60,
+                        cmd = obj.str("cmd"),
+                        isAdult = obj.int("censored") == 1 || ParentalManager.looksAdult(title) || ParentalManager.looksAdult(catName),
+                        isHindi = isHindi,
+                        addedAt = parseAddedTimestamp(obj.str("added")).takeIf { it > 0L } ?: (System.currentTimeMillis() - (page * 1000L))
+                    )
                 )
             }
-            if (batch.isNotEmpty()) {
-                onBatch(batch)
-                totalImported += batch.size
-            }
-            if (arr.size() < pageSize) break
+
+            pagesFetched++
             page++
+
+            if (arr.size() < pageSize || (totalItems > 0 && (page - 1) * pageSize >= totalItems)) {
+                reachedEnd = true
+                break
+            }
         }
-        return totalImported
+
+        return CatalogBatchResult(
+            items = collected,
+            nextPage = if (reachedEnd) null else page,
+            totalItems = totalItems
+        )
+    }
+
+    /**
+     * Streams paginated Stalker VOD/Series items into [onBatch].
+     */
+    suspend fun fetchCatalogPaged(
+        playlist: PlaylistEntity,
+        token: String,
+        stalkerType: String,
+        categoryId: String? = null,
+        categoryNameLookup: Map<String, String> = emptyMap(),
+        maxPages: Int = 22,
+        onBatch: suspend (List<MediaItemEntity>) -> Unit
+    ): Int {
+        var nextPage: Int? = 1
+        var total = 0
+        var remaining = maxPages
+        while (nextPage != null && remaining > 0) {
+            val step = remaining.coerceAtMost(10)
+            val batch = fetchCatalogBatch(
+                playlist = playlist,
+                token = token,
+                stalkerType = stalkerType,
+                categoryId = categoryId,
+                categoryNameLookup = categoryNameLookup,
+                startPage = nextPage,
+                maxPages = step
+            )
+            if (batch.items.isNotEmpty()) {
+                onBatch(batch.items)
+                total += batch.items.size
+            }
+            nextPage = batch.nextPage
+            remaining -= step
+        }
+        return total
     }
 
     suspend fun getSeriesEpisodes(
@@ -601,9 +690,12 @@ class StalkerClient(
     }
 
     /**
-     * Resolves a Stalker VOD movie stream. Attempts direct `create_link` with [rawCmd],
-     * and if blank or rejected by the portal, falls back to a two-step `movie_id`
-     * file lookup before calling `create_link`.
+     * Resolves a Stalker VOD movie stream with full compatibility across strict
+     * Stalker / Ministra / MAG portals:
+     * 1) If [rawCmd] is already a direct playable URL, return it immediately.
+     * 2) Try `create_link` with `forced_storage=""` and then `forced_storage="undefined"`.
+     * 3) If blank or rejected, perform two-step `movie_id` file lookup (`get_ordered_list`)
+     *    and resolve the returned file `cmd` (or `/media/file_<id>.mpg`).
      */
     suspend fun resolveAndCreateMovieLink(
         playlist: PlaylistEntity,
@@ -611,39 +703,81 @@ class StalkerClient(
         movieRemoteId: String,
         rawCmd: String
     ): ResolvedStream {
-        if (rawCmd.isNotBlank()) {
-            val direct = runCatching { createLink(playlist, token, "vod", rawCmd) }
+        val cleanedRaw = rawCmd.trim()
+        val directUrl = extractPlayableUrl(cleanedRaw, playlist)
+        if (directUrl.isNotBlank() && !cleanedRaw.startsWith("auto ", ignoreCase = true) && !cleanedRaw.contains("/media/", ignoreCase = true)) {
+            return ResolvedStream(
+                url = directUrl,
+                headers = streamHeaders(playlist, token),
+                isLive = false
+            )
+        }
+
+        if (cleanedRaw.isNotBlank()) {
+            val direct = runCatching { createLink(playlist, token, "vod", cleanedRaw) }
             if (direct.isSuccess) return direct.getOrThrow()
             val err = direct.exceptionOrNull()
-            // Re-throw auth errors immediately so caller refreshes token first
             if (err is StreamError.Unauthorized || err is StreamError.Forbidden) throw err
         }
 
-        // Two-step fallback: query file entry via movie_id
-        val fileResp = executeJson(
-            playlist,
-            token,
-            mapOf(
-                "type" to "vod",
-                "action" to "get_ordered_list",
-                "movie_id" to movieRemoteId,
-                "p" to "1"
+        // Two-step fallback: query file entries via movie_id
+        val fileResp = runCatching {
+            executeJson(
+                playlist,
+                token,
+                mapOf(
+                    "type" to "vod",
+                    "action" to "get_ordered_list",
+                    "movie_id" to movieRemoteId,
+                    "season_id" to "0",
+                    "episode_id" to "0",
+                    "p" to "1"
+                )
             )
-        )
+        }.getOrElse {
+            executeJson(
+                playlist,
+                token,
+                mapOf(
+                    "type" to "vod",
+                    "action" to "get_ordered_list",
+                    "movie_id" to movieRemoteId,
+                    "p" to "1"
+                )
+            )
+        }
+
         val firstFile = fileResp.getAsJsonObject("js")
             ?.getAsJsonArray("data")
             ?.firstOrNull()
             ?.asJsonObjectOrNull()
-            ?: throw StreamError.NotFound("No playable movie file returned by portal")
+            ?: throw StreamError.NotFound("No playable movie file returned by portal (id=$movieRemoteId)")
 
         val fileCmd = firstFile.str("cmd").ifBlank {
             val fileId = firstFile.str("id")
             if (fileId.isNotBlank()) "/media/file_$fileId.mpg" else ""
         }
+        val fileDirectUrl = extractPlayableUrl(fileCmd, playlist)
+        if (fileDirectUrl.isNotBlank() && !fileCmd.contains("/media/", ignoreCase = true)) {
+            return ResolvedStream(
+                url = fileDirectUrl,
+                headers = streamHeaders(playlist, token),
+                isLive = false
+            )
+        }
         if (fileCmd.isBlank()) {
             throw StreamError.InvalidResponse("Portal file lookup returned an empty cmd")
         }
         return createLink(playlist, token, "vod", fileCmd)
+    }
+
+    private fun streamHeaders(playlist: PlaylistEntity, token: String): Map<String, String> {
+        return baseHeaders(playlist, token).filterKeys {
+            it.equals("User-Agent", ignoreCase = true) ||
+                it.equals("X-User-Agent", ignoreCase = true) ||
+                it.equals("Cookie", ignoreCase = true) ||
+                it.equals("Referer", ignoreCase = true)
+        }
     }
 
     suspend fun createLink(
@@ -653,34 +787,45 @@ class StalkerClient(
         cmd: String,
         episodeNumber: Int? = null
     ): ResolvedStream {
-        val params = buildMap {
-            put("type", type)
-            put("action", "create_link")
-            put("cmd", cmd)
-            put("forced_storage", "undefined")
-            put("disable_ad", "0")
-            put("download", "0")
-            if (episodeNumber != null && episodeNumber > 0) {
-                put("series", episodeNumber.toString())
+        val storages = if (type == "vod") listOf("", "undefined") else listOf("undefined")
+        var lastError: Throwable? = null
+
+        for (storage in storages) {
+            val params = buildMap {
+                put("type", type)
+                put("action", "create_link")
+                put("cmd", cmd)
+                put("forced_storage", storage)
+                put("disable_ad", "0")
+                put("download", "0")
+                if (episodeNumber != null && episodeNumber > 0) {
+                    put("series", episodeNumber.toString())
+                }
+            }
+            val attempt = runCatching { executeJson(playlist, token, params) }
+            if (attempt.isSuccess) {
+                val js = attempt.getOrThrow().getAsJsonObject("js")
+                val rawCandidate = listOf(
+                    js?.str("cmd").orEmpty(),
+                    js?.str("url").orEmpty(),
+                    js?.str("link").orEmpty()
+                ).firstOrNull { it.isNotBlank() }.orEmpty().trim()
+                val url = extractPlayableUrl(rawCandidate, playlist)
+                if (url.isNotBlank()) {
+                    return ResolvedStream(
+                        url = url,
+                        headers = streamHeaders(playlist, token),
+                        isLive = type == "itv"
+                    )
+                }
+                lastError = StreamError.InvalidResponse("Portal create_link returned empty URL for cmd=$cmd")
+            } else {
+                val err = attempt.exceptionOrNull()
+                if (err is StreamError.Unauthorized || err is StreamError.Forbidden) throw err
+                lastError = err
             }
         }
-        val resp = executeJson(playlist, token, params)
-        val rawCmd = resp.getAsJsonObject("js")?.str("cmd").orEmpty().trim()
-        val url = extractPlayableUrl(rawCmd)
-        if (url.isBlank()) {
-            throw StreamError.InvalidResponse("Portal did not return a playable stream URL")
-        }
-        val headers = baseHeaders(playlist, token).filterKeys {
-            it.equals("User-Agent", ignoreCase = true) ||
-                it.equals("X-User-Agent", ignoreCase = true) ||
-                it.equals("Cookie", ignoreCase = true) ||
-                it.equals("Referer", ignoreCase = true)
-        }
-        return ResolvedStream(
-            url = url,
-            headers = headers,
-            isLive = type == "itv"
-        )
+        throw lastError ?: StreamError.InvalidResponse("Portal did not return a playable stream URL")
     }
 
     suspend fun createCatchupLink(
@@ -699,19 +844,14 @@ class StalkerClient(
         )
         val resp = executeJson(playlist, token, params)
         val rawCmd = resp.getAsJsonObject("js")?.str("cmd").orEmpty().trim()
-        val url = extractPlayableUrl(rawCmd)
+        val url = extractPlayableUrl(rawCmd, playlist)
         if (url.isBlank()) {
             throw StreamError.NotFound("Catch-up stream unavailable for this program")
         }
-        val headers = baseHeaders(playlist, token).filterKeys {
-            it.equals("User-Agent", ignoreCase = true) ||
-                it.equals("Cookie", ignoreCase = true) ||
-                it.equals("Referer", ignoreCase = true)
-        }
-        return ResolvedStream(url = url, headers = headers, isLive = false)
+        return ResolvedStream(url = url, headers = streamHeaders(playlist, token), isLive = false)
     }
 
-    private fun extractPlayableUrl(rawCmd: String): String {
+    private fun extractPlayableUrl(rawCmd: String, playlist: PlaylistEntity): String {
         if (rawCmd.isBlank()) return ""
         val cleaned = rawCmd
             .removePrefix("ffmpeg ")
@@ -719,13 +859,18 @@ class StalkerClient(
             .removePrefix("ffrt2 ")
             .removePrefix("ffrt3 ")
             .removePrefix("ffrt4 ")
+            .removePrefix("auto ")
             .trim()
-        val token = cleaned.split(Regex("\\s+")).firstOrNull {
+        val httpToken = cleaned.split(Regex("\\s+")).firstOrNull {
             it.startsWith("http://", ignoreCase = true) ||
                 it.startsWith("https://", ignoreCase = true) ||
                 it.startsWith("rtsp://", ignoreCase = true)
         }
-        return token?.trim().orEmpty()
+        if (!httpToken.isNullOrBlank()) return httpToken.trim()
+        if (cleaned.startsWith("/") && (cleaned.contains(".m3u8") || cleaned.contains(".mp4") || cleaned.contains(".mkv") || cleaned.contains(".ts"))) {
+            return resolveLogoUrl(playlist, cleaned)
+        }
+        return ""
     }
 
     private fun resolveLogoUrl(playlist: PlaylistEntity, path: String): String {

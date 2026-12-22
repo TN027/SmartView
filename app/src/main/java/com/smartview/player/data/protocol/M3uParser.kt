@@ -102,7 +102,8 @@ class M3uParser(private val httpClient: OkHttpClient) {
                             name = group,
                             contentType = contentType,
                             sortOrder = seenCategories.size,
-                            isAdult = ParentalManager.looksAdult(group)
+                            isAdult = ParentalManager.looksAdult(group),
+                            isHindi = CatalogClassifier.isHindi(group)
                         )
                     }
 
@@ -121,6 +122,7 @@ class M3uParser(private val httpClient: OkHttpClient) {
                                     streamUrl = line,
                                     streamExtension = extractExt(line),
                                     isAdult = isAdult,
+                                    isHindi = CatalogClassifier.isHindi(title, group),
                                     addedAt = System.currentTimeMillis() - lineNum
                                 )
                             )
@@ -143,6 +145,7 @@ class M3uParser(private val httpClient: OkHttpClient) {
                                     streamUrl = line,
                                     streamExtension = extractExt(line),
                                     isAdult = isAdult,
+                                    isHindi = CatalogClassifier.isHindi(title, group),
                                     addedAt = System.currentTimeMillis() - lineNum
                                 )
                             )
@@ -194,7 +197,7 @@ class M3uParser(private val httpClient: OkHttpClient) {
         val g = group.lowercase(Locale.ROOT)
         val t = title.lowercase(Locale.ROOT)
 
-        if (u.contains("/series/") || seriesRegex.containsMatchIn(t) || g.contains("series") || g.contains("tv show")) {
+        if (u.contains("/series/") || CatalogClassifier.isSeriesTitle(t) || CatalogClassifier.isSeriesCategory(g)) {
             return ContentType.SERIES
         }
         if (u.contains("/movie/") || g.contains("movie") || g.contains("vod") || g.contains("cinema") ||

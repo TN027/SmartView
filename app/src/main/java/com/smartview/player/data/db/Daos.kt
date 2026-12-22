@@ -60,7 +60,7 @@ interface CategoryDao {
         "SELECT * FROM categories " +
             "WHERE playlistId = :playlistId AND contentType = :contentType " +
             "AND (:includeAdult = 1 OR isAdult = 0) " +
-            "ORDER BY sortOrder ASC, name COLLATE NOCASE ASC"
+            "ORDER BY isHindi DESC, sortOrder ASC, name COLLATE NOCASE ASC"
     )
     suspend fun getCategories(playlistId: Long, contentType: String, includeAdult: Boolean): List<CategoryEntity>
 
@@ -139,7 +139,7 @@ interface MediaItemDao {
         "SELECT * FROM media_items " +
             "WHERE playlistId = :playlistId AND contentType = :contentType " +
             "AND (:includeAdult = 1 OR isAdult = 0) " +
-            "ORDER BY addedAt DESC, title COLLATE NOCASE ASC LIMIT :limit OFFSET :offset"
+            "ORDER BY isHindi DESC, addedAt DESC, title COLLATE NOCASE ASC LIMIT :limit OFFSET :offset"
     )
     suspend fun getAllPaged(
         playlistId: Long,
@@ -153,7 +153,7 @@ interface MediaItemDao {
         "SELECT * FROM media_items " +
             "WHERE playlistId = :playlistId AND contentType = :contentType AND categoryId = :categoryId " +
             "AND (:includeAdult = 1 OR isAdult = 0) " +
-            "ORDER BY addedAt DESC, title COLLATE NOCASE ASC LIMIT :limit OFFSET :offset"
+            "ORDER BY isHindi DESC, addedAt DESC, title COLLATE NOCASE ASC LIMIT :limit OFFSET :offset"
     )
     suspend fun getByCategoryPaged(
         playlistId: Long,
@@ -168,7 +168,7 @@ interface MediaItemDao {
         "SELECT * FROM media_items " +
             "WHERE playlistId = :playlistId AND contentType = :contentType AND isFavorite = 1 " +
             "AND (:includeAdult = 1 OR isAdult = 0) " +
-            "ORDER BY title COLLATE NOCASE ASC LIMIT :limit OFFSET :offset"
+            "ORDER BY isHindi DESC, title COLLATE NOCASE ASC LIMIT :limit OFFSET :offset"
     )
     suspend fun getFavoritesPaged(
         playlistId: Long,
@@ -180,7 +180,7 @@ interface MediaItemDao {
 
     /**
      * Sub-50ms FTS4 full-text search across 200,000-300,000 Movies or Series.
-     * Strictly scoped to [contentType] (MOVIE or SERIES).
+     * Strictly scoped to [contentType] (MOVIE or SERIES), Hindi prioritized first.
      */
     @Query(
         "SELECT m.* FROM media_items m " +
@@ -189,7 +189,7 @@ interface MediaItemDao {
             "AND m.playlistId = :playlistId " +
             "AND m.contentType = :contentType " +
             "AND (:includeAdult = 1 OR m.isAdult = 0) " +
-            "ORDER BY m.title COLLATE NOCASE ASC LIMIT :limit"
+            "ORDER BY m.isHindi DESC, m.title COLLATE NOCASE ASC LIMIT :limit"
     )
     suspend fun searchFts(
         playlistId: Long,
@@ -198,6 +198,9 @@ interface MediaItemDao {
         includeAdult: Boolean,
         limit: Int = 150
     ): List<MediaItemEntity>
+
+    @Query("SELECT COUNT(*) FROM media_items WHERE playlistId = :playlistId AND contentType = :contentType AND categoryId = :categoryId")
+    suspend fun countByCategory(playlistId: Long, contentType: String, categoryId: String): Int
 
     @Query(
         "SELECT * FROM media_items " +

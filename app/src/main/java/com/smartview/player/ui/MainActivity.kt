@@ -442,6 +442,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadMedia(contentType: String, append: Boolean) {
         val pl = activePlaylist ?: return
+        val targetCat = selectedCategoryId
         isLoadingPage = true
         val adapter = if (contentType == ContentType.SERIES) seriesAdapter else movieAdapter
         if (!append) {
@@ -451,12 +452,58 @@ class MainActivity : AppCompatActivity() {
         }
         val pageSize = 100
         lifecycleScope.launch {
-            val list = withContext(Dispatchers.IO) {
-                app.repository.getMediaItems(pl.id, contentType, selectedCategoryId, pageSize, currentOffset)
+            var list = withContext(Dispatchers.IO) {
+                app.repository.getMediaItems(pl.id, contentType, targetCat, pageSize, currentOffset)
             }
+
+            // On-demand lazy loading for Stalker 200,000+ catalogs:
+            // If opening a category with few/no cached items OR scrolling past cached rows,
+            // fetch the next batch from the portal automatically!
+            if (list.size < pageSize && targetCat != PlaylistRepository.FAVORITES_CAT) {
+                if (append || list.isEmpty()) {
+                    binding.txtSyncStatus.visibility = View.VISIBLE
+                    binding.txtSyncStatus.text = if (contentType == ContentType.SERIES) {
+                        "Loading more Series from portal…"
+                    } else {
+                        "Loading more Movies from portal…"
+                    }
+                }
+                val fetched = withContext(Dispatchers.IO) {
+                    app.repository.fetchMoreRemoteMedia(
+                        playlistId = pl.id,
+                        contentType = contentType,
+                        categoryId = targetCat,
+                        maxPages = if (!append && list.isEmpty()) 18 else 10
+                    )
+                }
+                if (fetched > 0) {
+                    list = withContext(Dispatchers.IO) {
+                        app.repository.getMediaItems(pl.id, contentType, targetCat, pageSize, currentOffset)
+                    }
+                    hasMorePages = true
+                } else {
+                    hasMorePages = list.size >= pageSize
+                }
+                if (!isLoadingPage || fetched == 0 || list.isNotEmpty()) {
+                    binding.txtSyncStatus.visibility = View.GONE
+                }
+            } else {
+                hasMorePages = true
+            }
+
+            // Guard against rapid tab switches while coroutine was in flight
+            val stillSame = (currentSection == Section.MOVIES && contentType == ContentType.MOVIE) ||
+                (currentSection == Section.SERIES && contentType == ContentType.SERIES)
+            if (!stillSame || selectedCategoryId != targetCat) {
+                isLoadingPage = false
+                binding.progressBar.visibility = View.GONE
+                binding.txtSyncStatus.visibility = View.GONE
+                return@launch
+            }
+
             binding.progressBar.visibility = View.GONE
+            binding.txtSyncStatus.visibility = View.GONE
             isLoadingPage = false
-            hasMorePages = list.size >= pageSize
             currentOffset += list.size
             adapter.submit(list, append)
             if (!append && list.isEmpty()) {

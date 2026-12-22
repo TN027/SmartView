@@ -72,6 +72,7 @@ class PlayerActivity : AppCompatActivity() {
     private var catchupProgramId: String = ""
 
     private var sessionRetried = false
+    private var strippedHeadersRetried = false
     private var aspectModeIndex = 0
     private val aspectModes = listOf(
         AspectRatioFrameLayout.RESIZE_MODE_FIT to "Fit",
@@ -168,8 +169,16 @@ class PlayerActivity : AppCompatActivity() {
                     sessionRetried = true
                     showLoading(getString(R.string.player_refreshing_session))
                     resolveAndPlay(forceRefresh = true)
+                } else if (!strippedHeadersRetried && currentStream != null) {
+                    // Fallback for VOD CDNs that reject Stalker Cookie/Referer headers with 403/IO errors
+                    strippedHeadersRetried = true
+                    val base = currentStream!!
+                    val cleanHeaders = base.headers.filterKeys { it.equals("User-Agent", ignoreCase = true) }
+                    val fallbackStream = base.copy(headers = cleanHeaders)
+                    currentStream = fallbackStream
+                    player?.let { prepareStream(it, fallbackStream) }
                 } else {
-                    showError(failure.message)
+                    showError("${failure.message}\n${currentStream?.url?.let { u -> u.substringBefore("?").take(70) }.orEmpty()}".trim())
                 }
             }
         })
@@ -217,6 +226,7 @@ class PlayerActivity : AppCompatActivity() {
         binding.btnOpenVlc.setOnClickListener { openExternal(ExternalPlayerType.VLC) }
         binding.btnRetry.setOnClickListener {
             sessionRetried = false
+            strippedHeadersRetried = false
             binding.errorOverlay.visibility = View.GONE
             resolveAndPlay(forceRefresh = true)
         }
@@ -302,6 +312,7 @@ class PlayerActivity : AppCompatActivity() {
 
             result.onSuccess { stream ->
                 currentStream = stream
+                strippedHeadersRetried = false
                 binding.txtPlayerTitle.text = stream.title.ifBlank { movieTitle.ifBlank { seriesTitle } }
                 updateSubtitleInfo()
 

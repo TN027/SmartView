@@ -107,7 +107,8 @@ class XtreamClient(
                 name = name,
                 contentType = contentType,
                 sortOrder = idx,
-                isAdult = ParentalManager.looksAdult(name)
+                isAdult = ParentalManager.looksAdult(name),
+                isHindi = CatalogClassifier.isHindi(name)
             )
         }
     }
@@ -162,6 +163,7 @@ class XtreamClient(
                 streamExtension = ext,
                 streamUrl = streamUrl,
                 isAdult = obj.int("is_adult") == 1 || ParentalManager.looksAdult(name),
+                isHindi = CatalogClassifier.isHindi(name),
                 addedAt = obj.long("added") * 1000L
             )
         }
@@ -192,6 +194,7 @@ class XtreamClient(
                 director = obj.str("director"),
                 genre = obj.str("genre"),
                 isAdult = ParentalManager.looksAdult(name),
+                isHindi = CatalogClassifier.isHindi(name, obj.str("genre")),
                 addedAt = obj.long("last_modified") * 1000L
             )
         }

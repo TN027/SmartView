@@ -43,7 +43,7 @@ data class PlaylistEntity(
     tableName = "categories",
     indices = [
         Index(value = ["playlistId", "contentType", "remoteId"], unique = true),
-        Index(value = ["playlistId", "contentType", "sortOrder"])
+        Index(value = ["playlistId", "contentType", "isHindi", "sortOrder"])
     ]
 )
 data class CategoryEntity(
@@ -53,7 +53,8 @@ data class CategoryEntity(
     val name: String,
     val contentType: String, // LIVE | MOVIE | SERIES
     val sortOrder: Int = 0,
-    val isAdult: Boolean = false
+    val isAdult: Boolean = false,
+    val isHindi: Boolean = false
 )
 
 @Entity(
@@ -96,7 +97,7 @@ data class ChannelEntity(
         Index(value = ["playlistId", "contentType", "remoteId"], unique = true),
         Index(value = ["playlistId", "contentType", "categoryId"]),
         Index(value = ["playlistId", "contentType", "isFavorite"]),
-        Index(value = ["playlistId", "contentType", "addedAt"]),
+        Index(value = ["playlistId", "contentType", "isHindi", "addedAt"]),
         Index(value = ["playlistId", "contentType", "title"])
     ]
 )
@@ -123,6 +124,7 @@ data class MediaItemEntity(
     val cmd: String = "",
     val isFavorite: Boolean = false,
     val isAdult: Boolean = false,
+    val isHindi: Boolean = false,
     val addedAt: Long = 0L
 )
 

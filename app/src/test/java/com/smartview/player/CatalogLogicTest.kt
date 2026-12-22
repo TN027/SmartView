@@ -1,5 +1,6 @@
 package com.smartview.player
 
+import com.smartview.player.data.protocol.CatalogClassifier
 import com.smartview.player.data.protocol.StalkerClient
 import com.smartview.player.data.protocol.XtreamClient
 import com.smartview.player.data.security.ParentalManager
@@ -49,5 +50,19 @@ class CatalogLogicTest {
         assertTrue(ParentalManager.looksAdult("XXX Late Night"))
         assertFalse(ParentalManager.looksAdult("Family Classics"))
         assertFalse(ParentalManager.looksAdult("Sports HD"))
+    }
+
+    @Test
+    fun hindiAndSeriesClassifiers() {
+        assertTrue(CatalogClassifier.isHindi("Bollywood Latest 2026"))
+        assertTrue(CatalogClassifier.isHindi("South Hindi Dubbed"))
+        assertTrue(CatalogClassifier.isHindi("Action (HIN)"))
+        assertFalse(CatalogClassifier.isHindi("Hollywood Classics"))
+
+        assertTrue(CatalogClassifier.isSeriesCategory("Hindi Web Series"))
+        assertTrue(CatalogClassifier.isSeriesCategory("TV Shows"))
+        assertFalse(CatalogClassifier.isSeriesCategory("Bollywood Movies"))
+        assertTrue(CatalogClassifier.isSeriesTitle("Mirzapur S01E01"))
+        assertFalse(CatalogClassifier.isSeriesTitle("Sholay 1975"))
     }
 }
