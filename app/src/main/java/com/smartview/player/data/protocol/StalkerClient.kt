@@ -420,7 +420,8 @@ class StalkerClient(
                 }
             }
             val resp = executeJson(playlist, token, params)
-            val js = resp.getAsJsonObject("js") ?: run {
+            val js = resp.getAsJsonObject("js")
+            if (js == null) {
                 reachedEnd = true
                 break
             }
@@ -428,11 +429,8 @@ class StalkerClient(
             if (reportedTotal > 0) totalItems = reportedTotal
             val maxItems = js.int("max_page_items")
             if (maxItems > 0) pageSize = maxItems
-            val arr = js.getAsJsonArray("data") ?: run {
-                reachedEnd = true
-                break
-            }
-            if (arr.size() == 0) {
+            val arr = js.getAsJsonArray("data")
+            if (arr == null || arr.size() == 0) {
                 reachedEnd = true
                 break
             }
