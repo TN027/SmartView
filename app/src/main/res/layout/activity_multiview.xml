@@ -1,0 +1,234 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FF000000"
+    android:keepScreenOn="true"
+    android:orientation="vertical">
+
+    <!-- Compact Multi-View Top Bar -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:background="@color/sv_bg_rail"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="SmartView Multi-View"
+            android:textColor="@color/sv_accent"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="14dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/multiview_hint"
+            android:textColor="@color/sv_text_muted"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/btnLayout2"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_tv_button"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="2 Split"
+            android:textColor="@color/button_text_color"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/btnLayout3"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_tv_button"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="3 Split"
+            android:textColor="@color/button_text_color"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/btnLayout4"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_tv_button"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="4 Grid"
+            android:textColor="@color/button_text_color"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/btnCloseMultiView"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:background="@drawable/bg_tv_button"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="Exit"
+            android:textColor="@color/button_text_color"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- Tile Grid Container (Top Row + Bottom Row) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/topRow"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+
+            <!-- Slot 0 -->
+            <FrameLayout
+                android:id="@+id/tile0"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_multiview_tile"
+                android:focusable="true"
+                android:padding="2dp">
+
+                <androidx.media3.ui.PlayerView
+                    android:id="@+id/playerView0"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    app:resize_mode="fit"
+                    app:use_controller="false" />
+
+                <TextView
+                    android:id="@+id/label0"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom"
+                    android:background="#AA0A0E17"
+                    android:padding="6dp"
+                    android:text="Slot 1 — Press OK to pick"
+                    android:textColor="@color/sv_text_primary"
+                    android:textSize="12sp" />
+            </FrameLayout>
+
+            <!-- Slot 1 -->
+            <FrameLayout
+                android:id="@+id/tile1"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_multiview_tile"
+                android:focusable="true"
+                android:padding="2dp">
+
+                <androidx.media3.ui.PlayerView
+                    android:id="@+id/playerView1"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    app:resize_mode="fit"
+                    app:use_controller="false" />
+
+                <TextView
+                    android:id="@+id/label1"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom"
+                    android:background="#AA0A0E17"
+                    android:padding="6dp"
+                    android:text="Slot 2 — Press OK to pick"
+                    android:textColor="@color/sv_text_primary"
+                    android:textSize="12sp" />
+            </FrameLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/bottomRow"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+
+            <!-- Slot 2 -->
+            <FrameLayout
+                android:id="@+id/tile2"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_multiview_tile"
+                android:focusable="true"
+                android:padding="2dp">
+
+                <androidx.media3.ui.PlayerView
+                    android:id="@+id/playerView2"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    app:resize_mode="fit"
+                    app:use_controller="false" />
+
+                <TextView
+                    android:id="@+id/label2"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom"
+                    android:background="#AA0A0E17"
+                    android:padding="6dp"
+                    android:text="Slot 3 — Press OK to pick"
+                    android:textColor="@color/sv_text_primary"
+                    android:textSize="12sp" />
+            </FrameLayout>
+
+            <!-- Slot 3 -->
+            <FrameLayout
+                android:id="@+id/tile3"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_multiview_tile"
+                android:focusable="true"
+                android:padding="2dp">
+
+                <androidx.media3.ui.PlayerView
+                    android:id="@+id/playerView3"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    app:resize_mode="fit"
+                    app:use_controller="false" />
+
+                <TextView
+                    android:id="@+id/label3"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom"
+                    android:background="#AA0A0E17"
+                    android:padding="6dp"
+                    android:text="Slot 4 — Press OK to pick"
+                    android:textColor="@color/sv_text_primary"
+                    android:textSize="12sp" />
+            </FrameLayout>
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

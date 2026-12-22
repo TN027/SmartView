@@ -1,0 +1,47 @@
+package com.smartview.player
+
+import com.smartview.player.data.protocol.StalkerClient
+import com.smartview.player.data.protocol.XtreamClient
+import com.smartview.player.data.security.ParentalManager
+import okhttp3.OkHttpClient
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CatalogLogicTest {
+
+    @Test
+    fun stalkerEndpointNormalization() {
+        val client = StalkerClient(OkHttpClient())
+        assertEquals(
+            "http://example.com/portal.php",
+            client.normalizePortalEndpoint("example.com/c/")
+        )
+        assertEquals(
+            "https://portal.example.org/portal.php",
+            client.normalizePortalEndpoint("https://portal.example.org")
+        )
+        assertEquals(
+            "http://example.com/server/load.php",
+            client.normalizePortalEndpoint("http://example.com/server/load.php")
+        )
+    }
+
+    @Test
+    fun xtreamBaseUrlNormalization() {
+        val client = XtreamClient(OkHttpClient())
+        assertEquals(
+            "http://iptv.example.com:8080",
+            client.normalizeBaseUrl("iptv.example.com:8080/player_api.php")
+        )
+    }
+
+    @Test
+    fun parentalAdultKeywordDetection() {
+        assertTrue(ParentalManager.looksAdult("Adult Movies 18+"))
+        assertTrue(ParentalManager.looksAdult("XXX Late Night"))
+        assertFalse(ParentalManager.looksAdult("Family Classics"))
+        assertFalse(ParentalManager.looksAdult("Sports HD"))
+    }
+}

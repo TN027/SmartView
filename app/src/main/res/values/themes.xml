@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.SmartView" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/sv_accent</item>
+        <item name="colorOnPrimary">#FF041016</item>
+        <item name="colorSecondary">@color/sv_accent_secondary</item>
+        <item name="android:windowBackground">@color/sv_bg_primary</item>
+        <item name="android:colorBackground">@color/sv_bg_primary</item>
+        <item name="android:statusBarColor">@color/sv_bg_primary</item>
+        <item name="android:navigationBarColor">@color/sv_bg_primary</item>
+        <item name="android:textColorPrimary">@color/sv_text_primary</item>
+        <item name="android:textColorSecondary">@color/sv_text_secondary</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:colorControlHighlight">@color/sv_accent_dim</item>
+    </style>
+
+    <style name="Theme.SmartView.Player" parent="Theme.SmartView">
+        <item name="android:windowBackground">#FF000000</item>
+        <item name="android:keepScreenOn">true</item>
+    </style>
+
+    <style name="SmartView.Dialog" parent="Theme.Material3.Dark.Dialog.Alert">
+        <item name="colorPrimary">@color/sv_accent</item>
+        <item name="android:background">@color/sv_bg_surface</item>
+        <item name="android:windowBackground">@drawable/bg_dialog</item>
+    </style>
+</resources>

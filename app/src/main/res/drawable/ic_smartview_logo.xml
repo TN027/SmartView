@@ -1,0 +1,25 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- SmartView screen frame -->
+    <path
+        android:fillColor="#0F172A"
+        android:strokeColor="#22D3EE"
+        android:strokeWidth="4.2"
+        android:pathData="M29,34 L79,34 Q85,34 85,40 L85,68 Q85,74 79,74 L29,74 Q23,74 23,68 L23,40 Q23,34 29,34 Z" />
+    <!-- Primary cyan prism triangle -->
+    <path
+        android:fillColor="#22D3EE"
+        android:pathData="M46,43 L46,65 L67,54 Z" />
+    <!-- Secondary indigo facet -->
+    <path
+        android:fillColor="#6366F1"
+        android:fillAlpha="0.92"
+        android:pathData="M46,54 L46,65 L67,54 Z" />
+    <!-- Stand -->
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M43,79 L65,79 Q67,79 67,81 Q67,83 65,83 L43,83 Q41,83 41,81 Q41,79 43,79 Z" />
+</vector>

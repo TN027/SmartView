@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SmartView</string>
+    <string name="app_tagline">Fast Native Android TV Player</string>
+
+    <!-- Navigation -->
+    <string name="nav_live_tv">Live TV</string>
+    <string name="nav_epg">TV Guide</string>
+    <string name="nav_movies">Movies</string>
+    <string name="nav_series">Series</string>
+    <string name="nav_multiview">Multi-View</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_favorites">Favorites</string>
+    <string name="nav_playlists">Playlists</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- General Actions -->
+    <string name="action_play">Play</string>
+    <string name="action_play_vlc">Play in VLC</string>
+    <string name="action_play_mx">Play in MX Player</string>
+    <string name="action_favorite">Favorite</string>
+    <string name="action_unfavorite">Unfavorite</string>
+    <string name="action_add_playlist">Add Playlist</string>
+    <string name="action_sync">Sync</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_activate">Set Active</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_test_connect">Test &amp; Save</string>
+    <string name="action_fullscreen">Fullscreen</string>
+    <string name="action_change_channel">Swap Channel</string>
+    <string name="action_layout">Layout</string>
+    <string name="action_tracks">Audio / Subtitles</string>
+
+    <!-- Empty & Status States -->
+    <string name="empty_no_playlist">No playlist configured yet. Add a Stalker Portal, Xtream Codes, or M3U playlist to begin streaming.</string>
+    <string name="empty_no_channels">No channels found in this category.</string>
+    <string name="empty_no_movies">No movies available in this category.</string>
+    <string name="empty_no_series">No series available in this category.</string>
+    <string name="empty_no_favorites">No favorites saved yet.</string>
+    <string name="empty_no_epg">No guide data loaded for this channel.</string>
+    <string name="empty_search_prompt">Enter at least 2 characters to search Movies, Series, or Live TV.</string>
+    <string name="empty_search_results">No matching results found.</string>
+
+    <!-- Player & Errors -->
+    <string name="player_loading">Connecting stream…</string>
+    <string name="player_refreshing_session">Session expired — refreshing token…</string>
+    <string name="player_error_403">Access denied (HTTP 403). Your session may be expired or blocked by the provider.</string>
+    <string name="player_error_404">Stream not found (HTTP 404). The channel or video may be unavailable.</string>
+    <string name="player_error_timeout">Connection timed out while resolving the stream.</string>
+    <string name="player_error_generic">Unable to play this stream right now.</string>
+    <string name="player_next_episode_in">Next episode in %1$ds — Press OK to play now</string>
+    <string name="player_external_not_installed">%1$s is not installed on this device.</string>
+    <string name="multiview_limit_reached">Device or provider limit reached for simultaneous streams.</string>
+    <string name="multiview_hint">D-pad: move focus &amp; audio · OK: swap channel · Menu: layout / fullscreen</string>
+
+    <!-- Categories -->
+    <string name="category_all">All</string>
+    <string name="category_favorites">Favorites</string>
+
+    <!-- Settings & Parental -->
+    <string name="settings_title">SmartView Settings</string>
+    <string name="settings_buffer_mode">Playback Buffer Mode</string>
+    <string name="settings_default_player">Default Video Player</string>
+    <string name="settings_auto_next_ep">Auto-Play Next Episode</string>
+    <string name="settings_parental_enabled">Enable Parental Controls</string>
+    <string name="settings_parental_pin">Set / Change Parental PIN</string>
+    <string name="settings_hide_adult">Hide Adult Categories When Locked</string>
+    <string name="settings_multiview_default">Default Multi-View Layout</string>
+    <string name="settings_user_agent">Custom HTTP User-Agent</string>
+    <string name="settings_epg_offset">EPG Time Offset (Hours)</string>
+    <string name="settings_about">About SmartView</string>
+
+    <string name="pin_enter_title">Enter Parental PIN</string>
+    <string name="pin_set_title">Set 4-Digit Parental PIN</string>
+    <string name="pin_wrong">Incorrect PIN. Please try again.</string>
+    <string name="pin_length_hint">PIN must be exactly 4 digits.</string>
+</resources>

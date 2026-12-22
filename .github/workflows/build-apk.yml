@@ -1,0 +1,64 @@
+name: Build SmartView APK
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK Platform 35 & Build-Tools 35
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Restore optional release keystore from secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SMARTVIEW_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/smartview-release.jks"
+            echo "SMARTVIEW_KEYSTORE_PATH=${{ runner.temp }}/smartview-release.jks" >> "$GITHUB_ENV"
+          fi
+
+      - name: Run unit tests
+        run: gradle :app:testDebugUnitTest --stacktrace
+
+      - name: Build SmartView.apk (Release)
+        env:
+          SMARTVIEW_KEYSTORE_PASSWORD: ${{ secrets.SMARTVIEW_KEYSTORE_PASSWORD }}
+          SMARTVIEW_KEY_ALIAS: ${{ secrets.SMARTVIEW_KEY_ALIAS }}
+          SMARTVIEW_KEY_PASSWORD: ${{ secrets.SMARTVIEW_KEY_PASSWORD }}
+        run: |
+          gradle :app:assembleRelease --stacktrace
+          mkdir -p dist
+          cp app/build/outputs/apk/release/SmartView.apk dist/SmartView.apk || cp app/build/outputs/apk/release/*.apk dist/SmartView.apk
+          ls -lh dist/SmartView.apk
+
+      - name: Upload SmartView.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmartView-APK
+          path: dist/SmartView.apk
+          if-no-files-found: error
