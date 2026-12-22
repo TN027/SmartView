@@ -25,6 +25,7 @@ import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Stalker / Ministra Portal API client supporting MAC address, Device ID,
@@ -35,19 +36,69 @@ class StalkerClient(
     private val httpClient: OkHttpClient,
     private val gson: Gson = Gson()
 ) {
+    // Remembers the working endpoint path per normalized user URL (e.g. /portal.php vs /server/load.php)
+    private val discoveredEndpoints = ConcurrentHashMap<String, String>()
 
-    fun normalizePortalEndpoint(rawUrl: String): String {
-        val cleaned = rawUrl.trim().trimEnd('/')
-        val withScheme = if (cleaned.startsWith("http://") || cleaned.startsWith("https://")) {
+    private fun cleanRawUrl(rawUrl: String): String {
+        val cleaned = rawUrl.trim().substringBefore("?").substringBefore("#").trimEnd('/')
+        return if (cleaned.startsWith("http://", ignoreCase = true) || cleaned.startsWith("https://", ignoreCase = true)) {
             cleaned
         } else {
             "http://$cleaned"
         }
-        return when {
-            withScheme.endsWith("portal.php") || withScheme.endsWith("load.php") -> withScheme
-            withScheme.endsWith("/c") -> "${withScheme.removeSuffix("/c")}/portal.php"
-            else -> "$withScheme/portal.php"
+    }
+
+    fun normalizePortalEndpoint(rawUrl: String): String {
+        val key = cleanRawUrl(rawUrl)
+        discoveredEndpoints[key]?.let { return it }
+        return candidateEndpoints(rawUrl).first()
+    }
+
+    /**
+     * Generates all standard Stalker / Ministra API endpoint candidates for [rawUrl]
+     * in priority order so portals using `/server/load.php`, `/stalker_portal/server/load.php`,
+     * `/c/server/load.php`, etc. never fail with HTTP 404.
+     */
+    fun candidateEndpoints(rawUrl: String): List<String> {
+        val withScheme = cleanRawUrl(rawUrl)
+        val candidates = LinkedHashSet<String>()
+
+        if (withScheme.endsWith(".php", ignoreCase = true)) {
+            candidates.add(withScheme)
         }
+
+        val stripped = withScheme
+            .replace(Regex("/index\\.html?$", RegexOption.IGNORE_CASE), "")
+            .trimEnd('/')
+        val base = when {
+            stripped.endsWith("/c", ignoreCase = true) -> stripped.dropLast(2).trimEnd('/')
+            stripped.endsWith(".php", ignoreCase = true) -> stripped.substringBeforeLast("/").trimEnd('/')
+            else -> stripped
+        }
+        val cleanBase = base.removeSuffix("/server").trimEnd('/')
+
+        val parsed = withScheme.toHttpUrlOrNull()
+        val origin = if (parsed != null) {
+            val defaultPort = (parsed.scheme == "http" && parsed.port == 80) ||
+                (parsed.scheme == "https" && parsed.port == 443)
+            if (defaultPort) "${parsed.scheme}://${parsed.host}" else "${parsed.scheme}://${parsed.host}:${parsed.port}"
+        } else {
+            cleanBase
+        }
+
+        // Subpath-aware candidates first
+        listOf(cleanBase, origin).distinct().forEach { root ->
+            if (root.isBlank()) return@forEach
+            candidates.add("$root/portal.php")
+            candidates.add("$root/server/load.php")
+            candidates.add("$root/stalker_portal/server/load.php")
+            candidates.add("$root/c/server/load.php")
+            candidates.add("$root/c/portal.php")
+            candidates.add("$root/stalker_portal/portal.php")
+            candidates.add("$root/load.php")
+        }
+
+        return candidates.toList()
     }
 
     private fun buildCookie(playlist: PlaylistEntity, token: String = ""): String {
@@ -57,9 +108,18 @@ class StalkerClient(
         return if (token.isNotBlank()) "$base; adid=${playlist.deviceId.take(16)}" else base
     }
 
-    private fun baseHeaders(playlist: PlaylistEntity, token: String): Map<String, String> {
-        val portal = normalizePortalEndpoint(playlist.serverUrl)
-        val referrer = portal.substringBeforeLast("/") + "/c/"
+    private fun baseHeaders(
+        playlist: PlaylistEntity,
+        token: String,
+        endpoint: String = normalizePortalEndpoint(playlist.serverUrl)
+    ): Map<String, String> {
+        val portalOrigin = endpoint
+            .substringBefore("/server/load.php")
+            .substringBefore("/portal.php")
+            .substringBefore("/load.php")
+            .removeSuffix("/c")
+            .trimEnd('/')
+        val referrer = "$portalOrigin/c/"
         val ua = playlist.userAgent.ifBlank {
             "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG200 stbapp ver: 2 rev: 250 Safari/533.3"
         }
@@ -78,9 +138,10 @@ class StalkerClient(
     private suspend fun executeJson(
         playlist: PlaylistEntity,
         token: String,
-        params: Map<String, String>
+        params: Map<String, String>,
+        endpointOverride: String? = null
     ): JsonObject = withContext(Dispatchers.IO) {
-        val endpoint = normalizePortalEndpoint(playlist.serverUrl)
+        val endpoint = endpointOverride ?: normalizePortalEndpoint(playlist.serverUrl)
         val httpUrl = endpoint.toHttpUrlOrNull()
             ?: throw StreamError.InvalidResponse("Invalid Stalker Portal URL: ${playlist.serverUrl}")
         val builder = httpUrl.newBuilder()
@@ -88,14 +149,15 @@ class StalkerClient(
         builder.addQueryParameter("JsHttpRequest", "1-xml")
 
         val reqBuilder = Request.Builder().url(builder.build()).get()
-        baseHeaders(playlist, token).forEach { (k, v) -> reqBuilder.header(k, v) }
+        baseHeaders(playlist, token, endpoint).forEach { (k, v) -> reqBuilder.header(k, v) }
 
         try {
             httpClient.newCall(reqBuilder.build()).execute().use { resp ->
                 when (resp.code) {
                     401 -> throw StreamError.Unauthorized("Stalker session unauthorized (HTTP 401)")
                     403 -> throw StreamError.Forbidden("Stalker portal returned HTTP 403")
-                    404 -> throw StreamError.NotFound("Stalker endpoint not found (HTTP 404)")
+                    404 -> throw StreamError.NotFound("Stalker endpoint not found (HTTP 404) at $endpoint")
+                    405 -> throw StreamError.NotFound("Endpoint rejected GET (HTTP 405) at $endpoint")
                     in 500..599 -> throw StreamError.Server(resp.code, "Portal server error (HTTP ${resp.code})")
                 }
                 val body = resp.body?.string().orEmpty().trim()
@@ -125,26 +187,67 @@ class StalkerClient(
     }
 
     /**
-     * Performs Stalker handshake + profile validation including MAC, Device ID,
-     * Device ID2, Serial Number, and Signature.
+     * Performs Stalker handshake across all standard endpoint paths (automatically
+     * resolving HTTP 404 differences like `/portal.php` vs `/server/load.php` vs
+     * `/stalker_portal/server/load.php`) + sends MAC, Device ID, Device ID2,
+     * Serial Number, and Signature.
      */
     suspend fun handshake(playlist: PlaylistEntity): String {
-        val resp = executeJson(
-            playlist = playlist,
-            token = "",
-            params = mapOf(
-                "type" to "stb",
-                "action" to "handshake",
-                "token" to playlist.authToken.ifBlank { "" },
-                "prehash" to "0"
-            )
-        )
-        val js = resp.getAsJsonObject("js")
-            ?: throw StreamError.InvalidResponse("Handshake missing 'js' object")
-        val token = js.str("token")
-        if (token.isBlank()) {
-            throw StreamError.Unauthorized("Handshake returned empty token")
+        val rawKey = cleanRawUrl(playlist.serverUrl)
+        val candidates = buildList {
+            discoveredEndpoints[rawKey]?.let { add(it) }
+            candidateEndpoints(playlist.serverUrl).forEach { if (!contains(it)) add(it) }
         }
+
+        val handshakeParams = mapOf(
+            "type" to "stb",
+            "action" to "handshake",
+            "token" to playlist.authToken.ifBlank { "" },
+            "prehash" to "0"
+        )
+
+        var workingEndpoint: String? = null
+        var js: JsonObject? = null
+        var lastError: Throwable? = null
+        val tried = mutableListOf<String>()
+
+        for (candidate in candidates) {
+            tried.add(candidate.substringAfter("://").substringAfter("/", "/"))
+            val attempt = runCatching { executeJson(playlist, "", handshakeParams, endpointOverride = candidate) }
+            if (attempt.isSuccess) {
+                val obj = attempt.getOrThrow().getAsJsonObject("js")
+                val tk = obj?.str("token").orEmpty()
+                if (obj != null && tk.isNotBlank()) {
+                    workingEndpoint = candidate
+                    js = obj
+                    break
+                } else {
+                    lastError = StreamError.Unauthorized("Handshake returned empty token at $candidate")
+                }
+            } else {
+                val err = attempt.exceptionOrNull()
+                lastError = err
+                // Continue probing alternate paths on 404/405/HTML/non-JSON responses
+                if (err is StreamError.NotFound || err is StreamError.InvalidResponse) {
+                    continue
+                }
+                // Stop immediately on real network timeout, unreachable host, or explicit 401/403
+                if (err is StreamError.Forbidden || err is StreamError.Unauthorized || err is StreamError.Timeout || err is StreamError.Network) {
+                    throw err
+                }
+            }
+        }
+
+        val resolvedEndpoint = workingEndpoint ?: run {
+            discoveredEndpoints.remove(rawKey)
+            val detail = tried.distinct().take(6).joinToString(", ")
+            throw StreamError.NotFound(
+                "Stalker endpoint not found (HTTP 404). Tried: $detail. ${lastError?.message.orEmpty()}".trim()
+            )
+        }
+        val handshakeJs = js ?: throw StreamError.InvalidResponse("Handshake missing 'js' object")
+        val token = handshakeJs.str("token")
+        discoveredEndpoints[rawKey] = resolvedEndpoint
 
         // Send device profile identifiers when available
         val metrics = JsonObject().apply {
@@ -156,12 +259,13 @@ class StalkerClient(
             addProperty("device_id", playlist.deviceId.trim())
             addProperty("device_id2", playlist.deviceId2.trim())
             addProperty("signature", playlist.signature.trim())
-            addProperty("random", js.str("random"))
+            addProperty("random", handshakeJs.str("random"))
         }
         runCatching {
             executeJson(
                 playlist = playlist,
                 token = token,
+                endpointOverride = resolvedEndpoint,
                 params = mapOf(
                     "type" to "stb",
                     "action" to "get_profile",
@@ -629,7 +733,12 @@ class StalkerClient(
         if (trimmed.isBlank()) return ""
         if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed
         val endpoint = normalizePortalEndpoint(playlist.serverUrl)
-        val origin = endpoint.substringBefore("/portal.php").substringBefore("/server/load.php")
+        val origin = endpoint
+            .substringBefore("/server/load.php")
+            .substringBefore("/portal.php")
+            .substringBefore("/load.php")
+            .removeSuffix("/c")
+            .trimEnd('/')
         return "$origin/${trimmed.trimStart('/')}"
     }
 

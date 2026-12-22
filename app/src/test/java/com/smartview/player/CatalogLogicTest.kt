@@ -26,6 +26,12 @@ class CatalogLogicTest {
             "http://example.com/server/load.php",
             client.normalizePortalEndpoint("http://example.com/server/load.php")
         )
+        val candidates = client.candidateEndpoints("http://example.com/stalker_portal/c/index.html")
+        assertTrue(candidates.contains("http://example.com/stalker_portal/portal.php"))
+        assertTrue(candidates.contains("http://example.com/stalker_portal/server/load.php"))
+        assertTrue(candidates.contains("http://example.com/stalker_portal/c/server/load.php"))
+        assertTrue(candidates.contains("http://example.com/server/load.php"))
+        assertTrue(candidates.contains("http://example.com/portal.php"))
     }
 
     @Test
