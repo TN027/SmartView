@@ -11,7 +11,7 @@ android {
     ndkVersion '28.2.13676358'
 
     defaultConfig {
-        applicationId 'org.tvshell.iptvnator'
+        applicationId 'com.smartview.tv'
         minSdk 25          // Fire OS 6 (Android 7.1) and newer
         targetSdk 35
         // CI derives this from the commit time (minutes since the epoch) so every published

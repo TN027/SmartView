@@ -532,7 +532,7 @@ export default class App {
 
         // Create the browser window.
         App.mainWindow = new BrowserWindow({
-            title: 'IPTVnator',
+            title: 'SmartView',
             width: width,
             height: height,
             show: false,

@@ -106,7 +106,7 @@
         "EMPTY": "Geen titels gevonden",
         "SEARCH_HINT": "Voer minstens twee tekens in",
         "EMPTY_HELP": "Probeer de oorspronkelijke titel of behoud de providergegevens.",
-        "AUTO_HELP": "Verwijder je correctie en laat IPTVnator weer automatisch metadata zoeken.",
+        "AUTO_HELP": "Verwijder je correctie en laat SmartView weer automatisch metadata zoeken.",
         "PROVIDER_HELP": "Behoud de oorspronkelijke afbeelding, beschrijving en afleveringsinformatie van deze bron. TMDB-verrijking blijft uitgeschakeld voor deze titel.",
         "SEARCH_ERROR": "Zoeken in TMDB is niet beschikbaar. Controleer je verbinding en API-sleutel en probeer het opnieuw.",
         "SAVE_ERROR": "Deze keuze kon niet worden toegepast. Controleer je verbinding en de beschikbare browseropslag en probeer het opnieuw.",
@@ -126,7 +126,7 @@
     "SHOW_LESS": "Minder",
     "PLAYLISTS": "Afspeellijst",
     "HOME": {
-        "TITLE": "IPTVnator",
+        "TITLE": "SmartView",
         "TABS": {
             "FILE_UPLOAD": "Upload een bestand",
             "URL_UPLOAD": "Voeg toe via URL",
@@ -137,7 +137,7 @@
             "SELECT_PLAYLIST": "Bron selecteren",
             "UNTITLED_PLAYLIST": "Naamloze bron",
             "PLAYLIST_ACTIONS": "Bronacties",
-            "WELCOME_TITLE": "Welkom bij IPTVnator",
+            "WELCOME_TITLE": "Welkom bij SmartView",
             "WELCOME_PLATE": "Klaar voor uitzending",
             "FEATURE_M3U": "M3U/M3U8-bestanden",
             "FEATURE_XTREAM": "Xtream Codes",
@@ -300,7 +300,7 @@
             "ERROR_TLS_HOST_UNKNOWN": "Kan de afspeellijsthost niet bepalen. Probeer het handmatig opnieuw.",
             "TRUST_TLS_HOST": "Host vertrouwen",
             "TRUST_TLS_HOST_TITLE": "Ongeldig certificaat vertrouwen?",
-            "TRUST_TLS_HOST_WARNING": "Ga alleen verder als u deze afspeellijsthost vertrouwt. IPTVnator staat ongeldige TLS-certificaten voor deze host toe, maar andere hosts moeten nog steeds geldige certificaten gebruiken."
+            "TRUST_TLS_HOST_WARNING": "Ga alleen verder als u deze afspeellijsthost vertrouwt. SmartView staat ongeldige TLS-certificaten voor deze host toe, maar andere hosts moeten nog steeds geldige certificaten gebruiken."
         },
         "TEXT_IMPORT": {
             "LABEL": "Voer een m3u(8)-afspeellijst in als tekst",
@@ -563,7 +563,7 @@
         "TMDB_ATTRIBUTION": "Dit product maakt gebruik van de TMDB API, maar wordt niet onderschreven of gecertificeerd door TMDB.",
         "APP_PREFERENCES": "App-voorkeuren",
         "HERO_EYEBROW": "Werkruimte-instellingen",
-        "HERO_TITLE": "Bepaal hoe IPTVnator aanvoelt",
+        "HERO_TITLE": "Bepaal hoe SmartView aanvoelt",
         "HERO_DESCRIPTION": "Stem afspelen, gidsen, externe toegang en gegevensverwerking af op één plek zonder de huidige werkruimtestijl te verliezen.",
         "SUBTITLE": "Wijzig de configuratie van de applicatie",
         "DESCRIPTION": "Pas de instellingen aan en bevestig met de knop 'Wijzigingen opslaan'.",
@@ -664,7 +664,7 @@
         "EPG_VIEW_MODE_TIMELINE": "Tijdlijn",
         "EPG_VIEW_MODE_LIST": "Lijst",
         "STARTUP_BEHAVIOR": "Opstartweergave",
-        "STARTUP_BEHAVIOR_DESCRIPTION": "Kies of IPTVnator de eerste beschikbare werkruimteweergave opent of je laatste sectieweergave herstelt. Eerste weergave betekent het dashboard wanneer ingeschakeld, anders Bronnen.",
+        "STARTUP_BEHAVIOR_DESCRIPTION": "Kies of SmartView de eerste beschikbare werkruimteweergave opent of je laatste sectieweergave herstelt. Eerste weergave betekent het dashboard wanneer ingeschakeld, anders Bronnen.",
         "STARTUP_BEHAVIOR_FIRST_VIEW": "Eerste beschikbare weergave",
         "STARTUP_BEHAVIOR_RESTORE_LAST_VIEW": "Laatste weergave herstellen",
         "STARTUP_WINDOW_MODE": "Venster bij opstarten",
@@ -684,7 +684,7 @@
         "COLLECTION_SCOPE_ALL": "Altijd alle bronnen",
         "COLLECTION_SCOPE_SWITCH": "Schakelaar in de kop",
         "VERSION_DESCRIPTION": "Huidige versie van de applicatie",
-        "ABOUT_SUBTITLE": "Versie, projectlinks en manieren om IPTVnator te ondersteunen.",
+        "ABOUT_SUBTITLE": "Versie, projectlinks en manieren om SmartView te ondersteunen.",
         "EMBEDDED_MPV_NOTICE_TITLE": "Ingebedde MPV-runtime",
         "EMBEDDED_MPV_NOTICE_DESCRIPTION": "Desktop-builds kunnen meegeleverde libmpv- en FFmpeg-bibliotheken bevatten voor de experimentele Embedded MPV-speler. Gebruikers hoeven de MPV-app niet apart te installeren; externe MPV en VLC blijven beschikbaar als terugvalspelers.",
         "COMMUNITY": "Project & community",
@@ -694,10 +694,10 @@
         "LINK_BLOG_DESCRIPTION": "Releaseopmerkingen, tips en projectupdates",
         "LINK_TELEGRAM_DESCRIPTION": "Aankondigingen, community en ondersteuning",
         "SUPPORT_TITLE": "Ondersteun het project",
-        "SUPPORT_DESCRIPTION": "IPTVnator is gratis en open source, gebouwd in de openbaarheid. Als het deel uitmaakt van je dagelijkse routine, helpt een kleine bijdrage het project levend te houden en mee te bepalen wat er komt, bedankt.",
+        "SUPPORT_DESCRIPTION": "SmartView is gratis en open source, gebouwd in de openbaarheid. Als het deel uitmaakt van je dagelijkse routine, helpt een kleine bijdrage het project levend te houden en mee te bepalen wat er komt, bedankt.",
         "SUPPORT_SPONSORS_HINT": "Terugkerend of eenmalig",
         "SUPPORT_KOFI_HINT": "Trakteer me op een koffie",
-        "EPG_NOTE": "EPG is momenteel alleen beschikbaar in de op Electron gebaseerde versie van IPTVnator.",
+        "EPG_NOTE": "EPG is momenteel alleen beschikbaar in de op Electron gebaseerde versie van SmartView.",
         "EPG_NOTE_URL_TEXT": "Hier controleren",
         "IMPORT_EXPORT_DATA": "Back-ups van bronnen importeren/exporteren",
         "IMPORT_EXPORT_DATA_DESCRIPTION": "Exporteer of herstel back-ups van bronnen, inclusief M3U-momentopnamen, Xtream/Stalker-verbindingsmetadata, gebruikersstatus en URL's van EPG-bronnen.",
@@ -733,7 +733,7 @@
         "MPV_COMPATIBLE_PLAYER_TIP": "IINA kan op macOS als MPV-compatibele speler worden gestart, maar gebruik het uitvoerbare pad, zoals /Applications/IINA.app/Contents/MacOS/iina-cli of /Applications/IINA.app/Contents/MacOS/IINA. IPTVnator-bediening, positie-polling en hergebruik van de instantie zijn alleen gegarandeerd met MPV IPC.",
         "MPV_PLAYER_PATH": "mpv-speler bestandspad",
         "MPV_PLAYER_ARGUMENTS_LABEL": "mpv-opdrachtregelargumenten",
-        "MPV_PLAYER_ARGUMENTS_DESCRIPTION": "Optionele argumenten die aan mpv worden doorgegeven wanneer IPTVnator een nieuw extern spelerproces start.",
+        "MPV_PLAYER_ARGUMENTS_DESCRIPTION": "Optionele argumenten die aan mpv worden doorgegeven wanneer SmartView een nieuw extern spelerproces start.",
         "MPV_PLAYER_ARGUMENTS": "mpv-argumenten",
         "MPV_REUSE_INSTANCE_LABEL": "MPV-instantie hergebruiken",
         "MPV_REUSE_INSTANCE_DESCRIPTION": "Wanneer ingeschakeld, wordt hetzelfde MPV-venster hergebruikt voor het afspelen van verschillende streams. Wanneer uitgeschakeld, wordt elke stream geopend in een nieuw MPV-venster.",
@@ -746,7 +746,7 @@
         "VLC_PLAYER_PATH_DESCRIPTION": "Stel het pad naar VLC in. Op macOS kun je de VLC-appbundel gebruiken, zoals /Applications/VLC.app, of het pad naar het uitvoerbare bestand.",
         "VLC_PLAYER_PATH": "Pad naar VLC-speler",
         "VLC_PLAYER_ARGUMENTS_LABEL": "VLC-opdrachtregelargumenten",
-        "VLC_PLAYER_ARGUMENTS_DESCRIPTION": "Optionele argumenten die aan VLC worden doorgegeven wanneer IPTVnator een nieuw extern spelerproces start.",
+        "VLC_PLAYER_ARGUMENTS_DESCRIPTION": "Optionele argumenten die aan VLC worden doorgegeven wanneer SmartView een nieuw extern spelerproces start.",
         "VLC_PLAYER_ARGUMENTS": "VLC-argumenten",
         "EXTERNAL_PLAYER_ARGUMENTS_HINT": "Gebruik één argument per regel. Deze waarden worden toegepast vóór streamspecifieke IPTVnator-opties.",
         "VLC_REUSE_INSTANCE_LABEL": "VLC-instantie hergebruiken",
@@ -822,7 +822,7 @@
         "APP_UPDATE_CHANNEL_RETAINED_HINT": "Deze update is gevonden op het kanaal {{current}}. Het kanaal {{next}} is nog niet gecontroleerd.",
         "APP_UPDATE_CHANNEL_NIGHTLY_WARNING": "Nightly-builds zijn ongeteste momentopnamen van master. Ze kunnen fouten bevatten en hun databasewijzigingen zijn permanent: na terugschakelen naar Stable blijft deze build geïnstalleerd tot er een nieuwere stabiele release is. Maak eerst een back-up van je bronnen.",
         "APP_UPDATE_CHECK_ON_STARTUP": "Bij opstarten op updates controleren",
-        "APP_UPDATE_CHECK_ON_STARTUP_DESCRIPTION": "Bij elke start van IPTVnator naar een nieuwe versie zoeken. Als dit uit staat, controleer dan hier handmatig. Geldt vanaf de volgende start.",
+        "APP_UPDATE_CHECK_ON_STARTUP_DESCRIPTION": "Bij elke start van SmartView naar een nieuwe versie zoeken. Als dit uit staat, controleer dan hier handmatig. Geldt vanaf de volgende start.",
         "APP_UPDATE_NIGHTLY_ON_STABLE_HINT": "Je gebruikt een nightly-build. Het Stable-kanaal biedt de volgende stabiele release aan zodra die nieuwer is dan deze build.",
         "EMBEDDED_MPV_ENGINE": "Video-engine van Embedded MPV",
         "EMBEDDED_MPV_NATIVE_VIEW": "Embedded MPV: compatibiliteitsmodus",
@@ -1073,7 +1073,7 @@
         "SIGN_IN_HINT": "Je vindt het in de instelling IPTVNATOR_ACCESS_TOKEN van de server.",
         "SIGN_IN_REJECTED": "Token geweigerd. Controleer het en probeer het opnieuw.",
         "SIGN_IN_UNREACHABLE": "De server is niet bereikbaar. Controleer de verbinding en probeer het opnieuw.",
-        "SIGN_IN_STORAGE": "Deze browser laat IPTVnator het token niet bewaren. Sta sitegegevens voor deze pagina toe en probeer het opnieuw.",
+        "SIGN_IN_STORAGE": "Deze browser laat SmartView het token niet bewaren. Sta sitegegevens voor deze pagina toe en probeer het opnieuw.",
         "SIGN_IN_CONTINUE": "Doorgaan",
         "STATUS_ONLINE": "Server verbonden",
         "STATUS_OFFLINE": "Server niet bereikbaar",
@@ -1497,10 +1497,10 @@
         "RETRY": "Opnieuw proberen",
         "ALLOW_PRIVATE_SOURCE": "Bron toestaan",
         "ALLOW_PRIVATE_SOURCE_TITLE": "EPG-bron op privénetwerk toestaan?",
-        "ALLOW_PRIVATE_SOURCE_WARNING": "Sta dit alleen toe als u de EPG-bron vertrouwt. IPTVnator staat toe dat deze exacte EPG-URL verbinding maakt met privé- of lokale netwerkadressen.",
+        "ALLOW_PRIVATE_SOURCE_WARNING": "Sta dit alleen toe als u de EPG-bron vertrouwt. SmartView staat toe dat deze exacte EPG-URL verbinding maakt met privé- of lokale netwerkadressen.",
         "TRUST_TLS_HOST": "Host vertrouwen",
         "TRUST_TLS_HOST_TITLE": "Ongeldig certificaat vertrouwen?",
-        "TRUST_TLS_HOST_WARNING": "Ga alleen verder als u deze host vertrouwt. IPTVnator staat ongeldige TLS-certificaten voor deze host toe, maar andere hosts moeten nog steeds geldige certificaten gebruiken.",
+        "TRUST_TLS_HOST_WARNING": "Ga alleen verder als u deze host vertrouwt. SmartView staat ongeldige TLS-certificaten voor deze host toe, maar andere hosts moeten nog steeds geldige certificaten gebruiken.",
         "CURRENT_PROGRAM": "Huidig programma",
         "ARCHIVE_PLAYBACK": "Archief afspelen",
         "COLLAPSE_PANEL": "EPG-paneel inklappen",
@@ -1621,7 +1621,7 @@
     "NO": "Nee",
     "MENU": {
         "OPEN": "Open menu",
-        "SUPPORT_ARIA": "Ondersteun IPTVnator op GitHub",
+        "SUPPORT_ARIA": "Ondersteun SmartView op GitHub",
         "SETTINGS_ARIA": "Open instellingen",
         "BUG_REPORT": "Meld een bug",
         "WHAT_IS_NEW": "Wat is er nieuw",
@@ -1630,7 +1630,7 @@
         "SUPPORT_PROJECT": "Ondersteun het project"
     },
     "ABOUT": {
-        "TITLE": "Over IPTVnator",
+        "TITLE": "Over SmartView",
         "DESCRIPTION": "Cross-platform IPTV-speler met meerdere features zoals ondersteuning voor m3u en m3u8 afspeellijsten, favorieten, TV-gids, TV-archief en meer.",
         "VERSION": "Versie",
         "GITHUB_TOOLTIP": "IPTVnator-repository op GitHub",
@@ -1875,7 +1875,7 @@
             "NO_SIGNAL": {
                 "PLATE": "Geen signaal",
                 "TITLE": "{{name}} reageert niet",
-                "DESCRIPTION": "De bron reageerde niet. Misschien is die even offline of is het serveradres veranderd. IPTVnator blijft het op de achtergrond proberen."
+                "DESCRIPTION": "De bron reageerde niet. Misschien is die even offline of is het serveradres veranderd. SmartView blijft het op de achtergrond proberen."
             },
             "OFF_AIR": {
                 "PLATE": "Uit de lucht",
@@ -1890,7 +1890,7 @@
             "INTERFERENCE": {
                 "PLATE": "Storing",
                 "TITLE": "{{name}} gaf een fout terug",
-                "DESCRIPTION": "De bron antwoordde, maar niet met een catalogus die IPTVnator kan lezen. Probeer het opnieuw. Blijft het gebeuren, controleer dan de broninstellingen."
+                "DESCRIPTION": "De bron antwoordde, maar niet met een catalogus die SmartView kan lezen. Probeer het opnieuw. Blijft het gebeuren, controleer dan de broninstellingen."
             },
             "UPDATE_LOGIN": "Login bijwerken",
             "CHECK_AGAIN": "Opnieuw controleren",
@@ -2113,7 +2113,7 @@
         },
         "ERROR_REASON": {
             "NETWORK": "De verbinding is onderbroken. Probeer opnieuw om door te gaan.",
-            "RESTART": "Gestopt toen IPTVnator werd gesloten. Probeer opnieuw om door te gaan.",
+            "RESTART": "Gestopt toen SmartView werd gesloten. Probeer opnieuw om door te gaan.",
             "STORAGE": "Kan niet naar de downloadmap schrijven. Controleer de vrije ruimte en de rechten.",
             "SOURCE": "De bron heeft dit bestand geweigerd.",
             "GENERIC": "De download kon niet worden voltooid. Probeer opnieuw of verwijder hem."
@@ -2141,7 +2141,7 @@
         "STOP_RECORDING": "Opname stoppen",
         "REMOVE_RECORDING_DIALOG": {
             "TITLE": "Opname uit downloadbeheer verwijderen?",
-            "MESSAGE": "Hiermee wordt het item uit IPTVnator verwijderd. Het opgenomen bestand blijft op de schijf staan."
+            "MESSAGE": "Hiermee wordt het item uit SmartView verwijderd. Het opgenomen bestand blijft op de schijf staan."
         },
         "RECORDING_DETAIL": {
             "PROGRAMS": "Opgenomen programma's",
@@ -2152,7 +2152,7 @@
         "REMOVE_FROM_MANAGER": "Uit de downloadbeheerder verwijderen",
         "REMOVE_COMPLETED_DIALOG": {
             "TITLE": "Uit de downloadbeheerder verwijderen?",
-            "MESSAGE": "Hiermee verwijdert u het item uit IPTVnator. Het gedownloade mediabestand blijft op de schijf staan."
+            "MESSAGE": "Hiermee verwijdert u het item uit SmartView. Het gedownloade mediabestand blijft op de schijf staan."
         },
         "REMOVE_PARTIAL_DIALOG": {
             "TITLE": "Gedeeltelijke download verwijderen?",
@@ -2637,7 +2637,7 @@
         },
         "SHORTCUTS": {
             "TITLE": "Sneltoetsen",
-            "SUBTITLE": "Sneltoetsen voor werkruimte, navigatie, afspelen en dialoogvensters die beschikbaar zijn in IPTVnator.",
+            "SUBTITLE": "Sneltoetsen voor werkruimte, navigatie, afspelen en dialoogvensters die beschikbaar zijn in SmartView.",
             "PLATFORM": {
                 "MAC": "macOS-indeling",
                 "OTHER": "Windows/Linux-indeling"
@@ -2872,8 +2872,8 @@
         "ACCESS_AUDIENCE": "Audience van Cloudflare Access-applicatie",
         "MANAGE_CONNECTOR": "De meegeleverde Cloudflare-connector uitvoeren",
         "CONNECT_DEVICE": "Apparaat koppelen",
-        "SCAN_IN_APP": "Scan deze code in IPTVnator voor Android of open de koppellink in een browser.",
-        "SCAN_CLOUDFLARE": "Scan de code in IPTVnator op Android en meld je aan via Cloudflare, of open de koppelingslink in een browser. Deze link koppelt één apparaat.",
+        "SCAN_IN_APP": "Scan deze code in SmartView voor Android of open de koppellink in een browser.",
+        "SCAN_CLOUDFLARE": "Scan de code in SmartView op Android en meld je aan via Cloudflare, of open de koppelingslink in een browser. Deze link koppelt één apparaat.",
         "MODE_INVALID": "Controleer de instellingen voor deze servermodus.",
         "ERROR_tls": "Het certificaat of de privésleutel kon niet worden geladen.",
         "ERROR_connector": "De Cloudflare-connector kon niet worden gestart.",
@@ -2942,13 +2942,13 @@
         "MANUAL_CLOUDFLARE_SETUP": "Cloudflare (handmatig) instellen",
         "CLOUDFLARE_START": "Cloudflare-connector starten",
         "CLOUDFLARE_DESCRIPTION": "Maak een 'named tunnel' (benoemde tunnel) aan in het Cloudflare-dashboard en voeg een publieke hostnaam toe die verwijst naar de lokale 'origin' (bron) hieronder. Voer hier het publieke HTTPS-adres en het tunnel-token in.",
-        "CLOUDFLARE_AUTH": "Maak een Cloudflare Access-beleid aan voor de publieke hostnaam en schakel 'Protect with Access' (Beveiligen met Access) in voor de route voordat je de connector start. Apparaten hebben bovendien de toegangscode van IPTVnator nodig.",
+        "CLOUDFLARE_AUTH": "Maak een Cloudflare Access-beleid aan voor de publieke hostnaam en schakel 'Protect with Access' (Beveiligen met Access) in voor de route voordat je de connector start. Apparaten hebben bovendien de toegangscode van SmartView nodig.",
         "CLOUDFLARE_TOKEN": "Cloudflare-tunnel-token",
-        "CLOUDFLARE_TOKEN_HINT": "IPTVnator slaat het token op in de beveiligde opslag van je besturingssysteem.",
+        "CLOUDFLARE_TOKEN_HINT": "SmartView slaat het token op in de beveiligde opslag van je besturingssysteem.",
         "CLOUDFLARE_TOKEN_SAVED": "Laat leeg om het opgeslagen tunnel-token te gebruiken.",
         "CLOUDFLARE_STORAGE_UNAVAILABLE": "Beveiligde opslag voor inloggegevens is niet beschikbaar. Schakel de opslagvoorziening voor inloggegevens van je besturingssysteem in om de ingebouwde connector te kunnen gebruiken.",
         "CLOUDFLARE_PROTECTED": "Ik heb Cloudflare Access geconfigureerd en 'Protect with Access' ingeschakeld.",
-        "CLOUDFLARE_VERIFY": "Open je publieke hostnaam in een privévenster van je browser en controleer of Cloudflare Access om een ​​aanmelding vraagt ​​voordat IPTVnator om de toegangscode vraagt.",
+        "CLOUDFLARE_VERIFY": "Open je publieke hostnaam in een privévenster van je browser en controleer of Cloudflare Access om een ​​aanmelding vraagt ​​voordat SmartView om de toegangscode vraagt.",
         "CLOUDFLARE_VERIFIED": "Ik heb de aanmelding via Cloudflare Access gecontroleerd in een privévenster.",
         "CLOUDFLARE_FORGET": "Opgeslagen tunnel-token vergeten (verwijderen)",
         "CLOUDFLARE_FORGET_FAILED": "Het opgeslagen tunnel-token kon niet worden verwijderd. Stop de connector en probeer het opnieuw.",
@@ -2968,8 +2968,8 @@
         "HTTPS_ENABLED": "Lokale HTTPS-'origin' (bron) ingeschakeld. Uw externe proxy beheert de verbinding en het inlogproces; de publieke bereikbaarheid is niet geverifieerd.",
         "HTTPS_FAILED": "Het was niet mogelijk om de HTTPS-bron (origin) in te schakelen. Controleer of poort 4335 beschikbaar is. De toegang vanuit het thuisnetwerk blijft ongewijzigd.",
         "HTTPS_LOCAL_ORIGIN": "Proxy naar deze lokale bron, waarbij de oorspronkelijke 'Host'-header behouden blijft:",
-        "HTTPS_AUTH": "Configureer de gateway-aanmelding voordat u het adres publiceert. Maak voor Cloudflare een 'Access'-beleid aan en schakel 'Protect with Access' in. Apparaten hebben bovendien de toegangscode voor IPTVnator nodig. Het uitschakelen van HTTPS sluit de lokale bron, maar laat uw tunnel intact. Schakel HTTPS opnieuw in nadat u IPTVnator opnieuw hebt opgestart.",
-        "DESCRIPTION": "Draait zolang IPTVnator open is, ook als de app geminimaliseerd is. Afsluiten stopt de server.",
+        "HTTPS_AUTH": "Configureer de gateway-aanmelding voordat u het adres publiceert. Maak voor Cloudflare een 'Access'-beleid aan en schakel 'Protect with Access' in. Apparaten hebben bovendien de toegangscode voor SmartView nodig. Het uitschakelen van HTTPS sluit de lokale bron, maar laat uw tunnel intact. Schakel HTTPS opnieuw in nadat u SmartView opnieuw hebt opgestart.",
+        "DESCRIPTION": "Draait zolang SmartView open is, ook als de app geminimaliseerd is. Afsluiten stopt de server.",
         "SETUP_GUIDE": "Een server op deze computer starten",
         "CLIENT_GUIDE": "Verbinding maken met een bestaande server",
         "CLIENT_TITLE": "Verbinding op dit apparaat",
@@ -3003,12 +3003,12 @@
         "ABOUT_TITLE": "Over synchronisatie via de server",
         "ABOUT_PURPOSE": "Verbind je apparaten met dezelfde IPTVnator-server om bronnen te delen. Je kunt ook favorieten, kijkvoortgang en kijkgeschiedenis synchroniseren.",
         "ABOUT_PRIVACY": "Synchronisatie werkt zonder clouddiensten. Gedeelde gegevens worden opgeslagen op de server die je kiest.",
-        "ABOUT_DESKTOP": "Start de server in de desktopapp. Andere apparaten op je thuisnetwerk kunnen verbinden als je toegang toestaat. De server draait zolang IPTVnator open is, ook geminimaliseerd.",
+        "ABOUT_DESKTOP": "Start de server in de desktopapp. Andere apparaten op je thuisnetwerk kunnen verbinden als je toegang toestaat. De server draait zolang SmartView open is, ook geminimaliseerd.",
         "ABOUT_SEPARATE_TITLE": "Aparte server",
-        "ABOUT_SEPARATE": "Draai IPTVnator met Docker op een NAS of thuisserver. Je apparaten kunnen verbinden zolang die server draait, ook nadat je de desktopapp afsluit.",
+        "ABOUT_SEPARATE": "Draai SmartView met Docker op een NAS of thuisserver. Je apparaten kunnen verbinden zolang die server draait, ook nadat je de desktopapp afsluit.",
         "CONNECTION_RECOVERY": "De opgeslagen serververbinding is niet beschikbaar. Controleer de browseropslag of maak opnieuw verbinding via de serverinstellingen.",
         "TITLE": "Connectiviteit",
-        "DESCRIPTION": "Verbind met IPTVnator dat via Docker op uw thuisserver of NAS draait om bronnen tussen apparaten te delen.",
+        "DESCRIPTION": "Verbind met SmartView dat via Docker op uw thuisserver of NAS draait om bronnen tussen apparaten te delen.",
         "URL": "Adres van de IPTVnator-server",
         "TOKEN": "Toegangstoken (optioneel)",
         "TOKEN_HINT": "Gebruik de IPTVNATOR_ACCESS_TOKEN die op de server is ingesteld, of vraag deze aan de eigenaar. Laat leeg als er geen token is ingesteld.",
@@ -3046,9 +3046,9 @@
         "STATE_locked": "Voer een geldig toegangstoken in.",
         "STATE_conflict": "De bron is gewijzigd op een ander apparaat. Vernieuw en pas uw wijziging opnieuw toe.",
         "SETUP_GUIDE": "Uw server instellen",
-        "URL_HINT": "Gebruik het adres waarmee u IPTVnator in uw browser opent ({{example}}). Het pad /api wordt automatisch toegevoegd.",
+        "URL_HINT": "Gebruik het adres waarmee u SmartView in uw browser opent ({{example}}). Het pad /api wordt automatisch toegevoegd.",
         "URL_INVALID": "Voer een volledig http://- of https://-adres in zonder inloggegevens, queryparameters of #-fragmenten.",
-        "CONNECTION_FAILED": "Verbinding mislukt. Controleer het serveradres, of IPTVnator draait en bereikbaar is vanaf dit apparaat, en probeer het opnieuw."
+        "CONNECTION_FAILED": "Verbinding mislukt. Controleer het serveradres, of SmartView draait en bereikbaar is vanaf dit apparaat, en probeer het opnieuw."
     },
     "ACTIVITY_SYNC": {
         "TITLE": "Kijkactiviteit synchroniseren",

@@ -122,7 +122,7 @@ async function start(
                 PORT: String(PORT),
             },
             stdio: 'ignore',
-            serviceName: 'IPTVnator Hosted Server',
+            serviceName: 'SmartView Hosted Server',
         });
         child = process;
         const instanceId = await new Promise<string>((resolve, reject) => {

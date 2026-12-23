@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#070B1E"/>
+      <stop offset="55%" stop-color="#0D1638"/>
+      <stop offset="100%" stop-color="#19103D"/>
+    </linearGradient>
+    <radialGradient id="ambientGlow" cx="50%" cy="46%" r="48%">
+      <stop offset="0%" stop-color="#4F46E5" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#2563EB" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#070B1E" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="accentGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="45%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#8B5CF6"/>
+    </linearGradient>
+    <linearGradient id="screenGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0F1B42"/>
+      <stop offset="100%" stop-color="#1B1240"/>
+    </linearGradient>
+    <linearGradient id="playGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="50%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#A855F7"/>
+    </linearGradient>
+    <filter id="softGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="16" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect x="48" y="48"
+        width="928"
+        height="928"
+        rx="220" fill="url(#bgGrad)"/>
+  <rect x="48" y="48"
+        width="928"
+        height="928"
+        rx="220" fill="url(#ambientGlow)"/>
+
+  <g transform="translate(512, 512) scale(0.84) translate(-512, -512)">
+    <!-- Subtle top broadcast signal arcs -->
+    <path d="M 412 198 A 142 142 0 0 1 612 198" fill="none" stroke="url(#accentGrad)" stroke-width="22" stroke-linecap="round" opacity="0.55"/>
+    <path d="M 458 242 A 76 76 0 0 1 566 242" fill="none" stroke="#60A5FA" stroke-width="22" stroke-linecap="round" opacity="0.88"/>
+
+    <!-- Modern TV frame outer glow stroke -->
+    <rect x="132" y="290" width="760" height="466" rx="74"
+          fill="url(#screenGrad)" stroke="url(#accentGrad)" stroke-width="34" filter="url(#softGlow)"/>
+
+    <!-- Inner screen highlight -->
+    <rect x="176" y="334" width="672" height="378" rx="46"
+          fill="#0B1330" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="6"/>
+
+    <!-- Minimal diagonal sheen -->
+    <path d="M 222 334 L 490 334 L 270 712 L 222 712 Q 176 712 176 666 L 176 380 Q 176 334 222 334 Z"
+          fill="#38BDF8" fill-opacity="0.05"/>
+
+    <!-- Centered Play button triangle -->
+    <path d="M 442 426
+             Q 442 396 468 412
+             L 642 507
+             Q 668 523 642 539
+             L 468 634
+             Q 442 650 442 620 Z"
+          fill="url(#playGrad)" filter="url(#softGlow)"/>
+
+    <!-- Subtle inner highlight on play icon -->
+    <path d="M 468 446 L 610 523 L 468 600 Z"
+          fill="#FFFFFF" fill-opacity="0.14"/>
+
+    <!-- Sleek TV stand -->
+    <rect x="448" y="772" width="128" height="28" rx="14" fill="url(#accentGrad)" opacity="0.85"/>
+    <rect x="330" y="814" width="364" height="30" rx="15" fill="url(#accentGrad)"/>
+  </g>
+</svg>

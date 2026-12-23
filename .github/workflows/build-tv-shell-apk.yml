@@ -1,23 +1,22 @@
-name: Build TV shell APK
+name: Build SmartView Android TV APK
 
-# Builds the IPTVnator PWA from this repository, bundles it into the Fire TV /
-# Android TV shell (tv-shell/), runs the shell's backend tests and publishes the
-# APK as a workflow artifact and, on manual dispatch with `create_release`
-# ticked, as a GitHub release.
-# By default that release is a pre-release never marked "Latest": in the
-# IPTVnator repository a Latest release without the desktop updater's
-# latest*.yml would break auto-update and the website download resolver (see
-# docs/architecture/release-pipeline.md). Forks can untick `prerelease`.
+# Builds the SmartView PWA from this repository, bundles it into the Fire TV /
+# Android TV shell (tv-shell/), runs the shell's backend tests and publishes
+# SmartView.apk as a workflow artifact and, on manual dispatch with
+# `create_release` ticked, as a GitHub release.
+# By default that release is a pre-release never marked "Latest": a Latest
+# release without the desktop updater's latest*.yml would break auto-update
+# (see docs/architecture/release-pipeline.md). Forks can untick `prerelease`.
 
 on:
   workflow_dispatch:
     inputs:
       create_release:
-        description: "Also publish the APK as a GitHub release"
+        description: "Also publish SmartView.apk as a GitHub release"
         type: boolean
         default: false
       prerelease:
-        description: "Mark it as a pre-release, never Latest (keep this on in the IPTVnator repository itself)"
+        description: "Mark it as a pre-release, never Latest"
         type: boolean
         default: true
   pull_request:
@@ -28,7 +27,7 @@ on:
       - "package.json"
       - "pnpm-lock.yaml"
   push:
-    branches: [master]
+    branches: [main, master, smartview-development]
     paths:
       - "tv-shell/**"
       - ".github/workflows/build-tv-shell-apk.yml"
@@ -208,18 +207,18 @@ jobs:
           APK=app/build/outputs/apk/release/app-release.apk
           test -f "$APK"
           VERSION=$(grep -oP "versionName '\K[^']+" app/build.gradle)
-          OUT="iptvnator-tv-shell-${VERSION}-${HEAD_SHA::7}.apk"
+          OUT="SmartView.apk"
           mkdir -p ../../dist
           cp "$APK" "../../dist/$OUT"
           cp app/build/generated/media3Ffmpeg/source/ffmpeg-*.tar.xz ../../dist/
-          echo "APK $OUT: versionCode $TVSHELL_VERSION_CODE, signed with the $SIGNER key"
+          echo "APK $OUT: versionCode $TVSHELL_VERSION_CODE, versionName $VERSION, signed with the $SIGNER key"
           echo "name=$OUT" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Upload the APK as a workflow artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ steps.apk.outputs.name }}
+          name: SmartView-APK
           path: |
             dist/${{ steps.apk.outputs.name }}
             dist/ffmpeg-*.tar.xz
@@ -236,7 +235,7 @@ jobs:
       - name: Download the APK
         uses: actions/download-artifact@v7
         with:
-          name: ${{ needs.build.outputs.apk_name }}
+          name: SmartView-APK
           path: dist
 
       - name: Publish a GitHub release
@@ -249,7 +248,7 @@ jobs:
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
           set -euo pipefail
-          TAG="tv-shell-v${APK_VERSION}-${GITHUB_RUN_NUMBER}"
+          TAG="smartview-tv-v${APK_VERSION}-${GITHUB_RUN_NUMBER}"
           # Pre-release and never Latest unless the dispatcher unticked `prerelease`
           # (a fork publishing for its own users); GitHub then applies its usual
           # Latest rule to the normal release.
@@ -258,6 +257,6 @@ jobs:
           gh release create "$TAG" "dist/${APK_NAME}" dist/ffmpeg-*.tar.xz \
             --target "$GITHUB_SHA" \
             "${FLAGS[@]}" \
-            --title "IPTVnator Android TV ${APK_VERSION} (build ${GITHUB_RUN_NUMBER})" \
-            --notes "IPTVnator for Fire TV / Android TV (experimental). Install with the Downloader app (APK link below) or with \`adb install -r\`. Unless the repository provides a release key, the APK is signed with the versioned debug key (tv-shell/android/app/debug.keystore), so newer builds install over older ones. See tv-shell/README.md."
+            --title "SmartView Android TV ${APK_VERSION} (build ${GITHUB_RUN_NUMBER})" \
+            --notes "SmartView for Android TV / Google TV / Fire TV (package: com.smartview.tv). Install with the Downloader app (APK link below) or with \`adb install -r SmartView.apk\`. Unless the repository provides a release key, the APK is signed with the versioned debug key (tv-shell/android/app/debug.keystore), so newer builds install over older ones. See tv-shell/README.md."
           echo "Release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"

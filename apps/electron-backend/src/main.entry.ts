@@ -20,6 +20,22 @@ import {
 
 declare const __non_webpack_require__: NodeJS.Require;
 
+// Surface fatal startup errors instead of exiting silently under Nx/Windows.
+process.on('uncaughtException', (error: unknown) => {
+    const detail =
+        error instanceof Error ? error.stack || error.message : String(error);
+    process.stderr.write(`[SmartView] Fatal uncaughtException:\n${detail}\n`);
+    process.exit(1);
+});
+
+process.on('unhandledRejection', (reason: unknown) => {
+    const detail =
+        reason instanceof Error
+            ? reason.stack || reason.message
+            : String(reason);
+    process.stderr.write(`[SmartView] Unhandled promise rejection:\n${detail}\n`);
+});
+
 publishCompileCacheOutcome(
     enableStartupCompileCache({
         module: nodeModule as CompileCacheModule,

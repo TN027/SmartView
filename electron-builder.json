@@ -1,6 +1,6 @@
 {
-    "appId": "com.fourgray.iptvnator",
-    "productName": "IPTVnator",
+    "appId": "com.smartview.tv",
+    "productName": "SmartView",
     "artifactName": "${name}-${version}-${os}-${arch}.${ext}",
     "fileAssociations": [
         {
@@ -63,8 +63,8 @@
     ],
     "extraMetadata": {
         "name": "iptvnator",
-        "productName": "IPTVnator",
-        "desktopName": "iptvnator",
+        "productName": "SmartView",
+        "desktopName": "smartview",
         "main": "electron-backend/main.js"
     },
     "extraResources": ["dist/apps/electron-backend/workers"],
@@ -81,7 +81,7 @@
         ],
         "category": "public.app-category.video",
         "extendInfo": {
-            "NSLocalNetworkUsageDescription": "IPTVnator connects to servers and media sources on your local network."
+            "NSLocalNetworkUsageDescription": "SmartView connects to servers and media sources on your local network."
         },
         "forceCodeSigning": true,
         "gatekeeperAssess": false,
@@ -127,7 +127,7 @@
     "appImage": {
         "desktop": {
             "entry": {
-                "X-AppImage-Name": "IPTVnator",
+                "X-AppImage-Name": "SmartView",
                 "X-AppImage-Homepage": "https://github.com/4gray/iptvnator",
                 "X-AppImage-UpdateURL": "https://github.com/4gray/iptvnator"
             }
@@ -201,10 +201,10 @@
                 "arch": ["x64", "ia32"]
             }
         ],
-        "artifactName": "${name}-${version}-windows-${arch}-setup.${ext}",
+        "artifactName": "SmartView-Setup.${ext}",
         "icon": "apps/web/src/assets/icons/icon.png"
     },
     "nsis": {
-        "artifactName": "${name}-${version}-windows-${arch}-setup.${ext}"
+        "artifactName": "SmartView-Setup.${ext}"
     }
 }

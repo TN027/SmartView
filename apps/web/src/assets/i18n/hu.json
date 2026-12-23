@@ -106,7 +106,7 @@
         "EMPTY": "Nincs találat",
         "SEARCH_HINT": "Adjon meg legalább két karaktert",
         "EMPTY_HELP": "Próbáljon az eredeti címmel keresni, vagy tartsa meg a szolgáltatótól származó adatokat.",
-        "AUTO_HELP": "Törölje a kézi javítást, hogy az IPTVnator ismét automatikusan kereshesse meg a metaadatokat.",
+        "AUTO_HELP": "Törölje a kézi javítást, hogy az SmartView ismét automatikusan kereshesse meg a metaadatokat.",
         "PROVIDER_HELP": "Tartsa meg a forrásból származó eredeti képeket, leírást és epizódadatokat. Ennél a címnél a TMDB-alapú adatkiegészítés kikapcsolva marad.",
         "SEARCH_ERROR": "A TMDB-keresés nem érhető el. Ellenőrizze a kapcsolatot és az API-kulcsot, majd próbálja újra.",
         "SAVE_ERROR": "Nem sikerült alkalmazni a választást. Ellenőrizze a kapcsolatot és a böngészőben rendelkezésre álló tárhelyet, majd próbálja újra.",
@@ -126,7 +126,7 @@
     "SHOW_LESS": "Kevesebb megjelenítése",
     "PLAYLISTS": "Lejátszási listák",
     "HOME": {
-        "TITLE": "IPTVnator",
+        "TITLE": "SmartView",
         "TABS": {
             "FILE_UPLOAD": "Hozzáadás fájlból",
             "URL_UPLOAD": "Hozzáadás URL-cím alapján",
@@ -282,7 +282,7 @@
             "OPEN_FAILED": "Nem sikerült megnyitni a következő fájlt: „{{filename}}”."
         },
         "URL_UPLOAD": {
-            "SERVER_SUMMARY": "A lejátszási lista URL-címét és a bejelentkezési adatokat az IPTVnator jelenlegi telepítésének háttérkiszolgálója kapja meg.",
+            "SERVER_SUMMARY": "A lejátszási lista URL-címét és a bejelentkezési adatokat az SmartView jelenlegi telepítésének háttérkiszolgálója kapja meg.",
             "XTREAM_SUGGESTION_TITLE": "Az Xtream elérhető lehet",
             "XTREAM_SUGGESTION_DESCRIPTION": "Előfizetési adatok, valamint filmek és sorozatok is elérhetők lehetnek, ha a szolgáltató biztosítja őket.",
             "SET_UP_XTREAM": "Xtream beállítása",
@@ -300,7 +300,7 @@
             "ERROR_TLS_HOST_UNKNOWN": "Nem sikerült azonosítani a lejátszási lista kiszolgálóját. Ismételje meg a műveletet kézzel.",
             "TRUST_TLS_HOST": "Kiszolgáló megbízhatónak jelölése",
             "TRUST_TLS_HOST_TITLE": "Megbízik ebben a kiszolgálóban az érvénytelen tanúsítvány ellenére?",
-            "TRUST_TLS_HOST_WARNING": "Csak akkor folytassa, ha megbízik a lejátszási lista kiszolgálójában. Az IPTVnator ennél a kiszolgálónál engedélyezi az érvénytelen TLS-tanúsítványokat, más kiszolgálóknál azonban továbbra is érvényes tanúsítványt követel meg."
+            "TRUST_TLS_HOST_WARNING": "Csak akkor folytassa, ha megbízik a lejátszási lista kiszolgálójában. Az SmartView ennél a kiszolgálónál engedélyezi az érvénytelen TLS-tanúsítványokat, más kiszolgálóknál azonban továbbra is érvényes tanúsítványt követel meg."
         },
         "TEXT_IMPORT": {
             "LABEL": "M3U/M3U8-lejátszási lista beillesztése szövegként",
@@ -459,7 +459,7 @@
         "NAV_STORAGE": "Tárhely",
         "NAV_SERVER": "Kiszolgáló",
         "SERVER_CONNECTION": "Kapcsolat",
-        "SERVER_CONNECTION_DESCRIPTION": "Az IPTVnator alkalmazás adatainak tárolására használt kiszolgáló.",
+        "SERVER_CONNECTION_DESCRIPTION": "Az SmartView alkalmazás adatainak tárolására használt kiszolgáló.",
         "SERVER_CONNECTED": "Csatlakozva",
         "SERVER_OFFLINE": "Nem érhető el",
         "SERVER_STORAGE": "Tárhely",
@@ -563,7 +563,7 @@
         "TMDB_ATTRIBUTION": "Ez a termék a TMDB API-ját használja, de a TMDB nem hagyta jóvá és nem tanúsította.",
         "APP_PREFERENCES": "Az alkalmazás beállításai",
         "HERO_EYEBROW": "Munkaterület-beállítások",
-        "HERO_TITLE": "Az IPTVnator személyre szabása",
+        "HERO_TITLE": "Az SmartView személyre szabása",
         "HERO_DESCRIPTION": "A lejátszás, a műsorújság, a távoli hozzáférés és az adatkezelés beállítása egy helyen, a munkaterület jelenlegi megjelenésének megtartásával.",
         "SUBTITLE": "Az alkalmazás beállításainak módosítása",
         "DESCRIPTION": "Módosítsa az alábbi beállításokat, majd erősítse meg a változtatásokat a Változtatások mentése gombbal.",
@@ -629,7 +629,7 @@
         "EPG_SOURCE_FORMATS_EXAMPLES": "Példák:",
         "VIDEO_PLAYER_DESCRIPTION": "Az alapértelmezett videólejátszó kiválasztása",
         "WEB_PLAYER_SHARED_CONTROLS": "Egységes vezérlők a webes lejátszókhoz",
-        "WEB_PLAYER_SHARED_CONTROLS_DESCRIPTION": "Az IPTVnator közös vezérlőinek használata a HTML5-, Video.js- és ArtPlayer-lejátszóban.",
+        "WEB_PLAYER_SHARED_CONTROLS_DESCRIPTION": "Az SmartView közös vezérlőinek használata a HTML5-, Video.js- és ArtPlayer-lejátszóban.",
         "PLAYER_AMBIENT_MODE": "Elmosott háttér a lejátszó körül",
         "PLAYER_AMBIENT_MODE_DESCRIPTION": "A lejátszó körüli terület kitöltése elmosott, elsötétített borítóképpel egyszerű fekete sávok helyett.",
         "PLAY_TRAILERS_IN_BACKGROUND": "Előzetesek lejátszása a részletek hátterében",
@@ -684,7 +684,7 @@
         "COLLECTION_SCOPE_ALL": "Mindig az összes forrás",
         "COLLECTION_SCOPE_SWITCH": "Kapcsoló a fejlécben",
         "VERSION_DESCRIPTION": "Az alkalmazás jelenlegi verziója",
-        "ABOUT_SUBTITLE": "Verzióadatok, a projekt hivatkozásai és az IPTVnator támogatási lehetőségei.",
+        "ABOUT_SUBTITLE": "Verzióadatok, a projekt hivatkozásai és az SmartView támogatási lehetőségei.",
         "EMBEDDED_MPV_NOTICE_TITLE": "Beágyazott MPV-futtatókörnyezet",
         "EMBEDDED_MPV_NOTICE_DESCRIPTION": "Az asztali kiadások tartalmazhatják a kísérleti beágyazott MPV-lejátszóhoz szükséges libmpv- és FFmpeg-könyvtárakat. A felhasználóknak nem kell külön telepíteniük az MPV alkalmazást; szükség esetén továbbra is használható külső MPV- vagy VLC-lejátszó.",
         "COMMUNITY": "Projekt és közösség",
@@ -694,10 +694,10 @@
         "LINK_BLOG_DESCRIPTION": "Kiadási hírek, tippek és projektfrissítések",
         "LINK_TELEGRAM_DESCRIPTION": "Bejelentések, közösség és támogatás",
         "SUPPORT_TITLE": "A projekt támogatása",
-        "SUPPORT_DESCRIPTION": "Az IPTVnator ingyenes és nyílt forráskódú alkalmazás, amelynek fejlesztése is nyilvánosan zajlik. Ha a mindennapjai részévé vált, egy kisebb hozzájárulás is segít életben tartani a projektet és alakítani a jövőjét – köszönjük.",
+        "SUPPORT_DESCRIPTION": "Az SmartView ingyenes és nyílt forráskódú alkalmazás, amelynek fejlesztése is nyilvánosan zajlik. Ha a mindennapjai részévé vált, egy kisebb hozzájárulás is segít életben tartani a projektet és alakítani a jövőjét – köszönjük.",
         "SUPPORT_SPONSORS_HINT": "Rendszeres vagy egyszeri támogatás",
         "SUPPORT_KOFI_HINT": "Hívjon meg egy kávéra",
-        "EPG_NOTE": "Az EPG jelenleg csak az IPTVnator Electron-alapú változatában érhető el.",
+        "EPG_NOTE": "Az EPG jelenleg csak az SmartView Electron-alapú változatában érhető el.",
         "EPG_NOTE_URL_TEXT": "További információ",
         "IMPORT_EXPORT_DATA": "Források biztonsági mentéseinek importálása és exportálása",
         "IMPORT_EXPORT_DATA_DESCRIPTION": "Források biztonsági mentéseinek exportálása vagy visszaállítása, beleértve az M3U-pillanatképeket, az Xtream- és Stalker-kapcsolatok metaadatait, a felhasználói állapotadatokat és az EPG-források URL-címeit.",
@@ -730,10 +730,10 @@
         "MPV_PLAYER_PATH_LABEL": "Az MPV elérési útja",
         "PLAYER_PATH_PLACEHOLDER": "Automatikus felismerés",
         "MPV_PLAYER_PATH_DESCRIPTION": "Adja meg az MPV elérési útját. macOS rendszeren használható az MPV alkalmazáscsomag, például /Applications/mpv.app, vagy a futtatható fájl elérési útja.",
-        "MPV_COMPATIBLE_PLAYER_TIP": "macOS rendszeren az IINA MPV-kompatibilis lejátszóként indítható, de a futtatható fájl elérési útját adja meg, például /Applications/IINA.app/Contents/MacOS/iina-cli vagy /Applications/IINA.app/Contents/MacOS/IINA. Az IPTVnator vezérlőfunkciói, a lejátszási pozíció lekérdezése és a példány újrafelhasználása csak MPV IPC használatakor garantált.",
+        "MPV_COMPATIBLE_PLAYER_TIP": "macOS rendszeren az IINA MPV-kompatibilis lejátszóként indítható, de a futtatható fájl elérési útját adja meg, például /Applications/IINA.app/Contents/MacOS/iina-cli vagy /Applications/IINA.app/Contents/MacOS/IINA. Az SmartView vezérlőfunkciói, a lejátszási pozíció lekérdezése és a példány újrafelhasználása csak MPV IPC használatakor garantált.",
         "MPV_PLAYER_PATH": "Az MPV-lejátszó elérési útja",
         "MPV_PLAYER_ARGUMENTS_LABEL": "MPV parancssori argumentumai",
-        "MPV_PLAYER_ARGUMENTS_DESCRIPTION": "Az IPTVnator új külső lejátszófolyamat indításakor ezeket a nem kötelező argumentumokat adja át az MPV-nek.",
+        "MPV_PLAYER_ARGUMENTS_DESCRIPTION": "Az SmartView új külső lejátszófolyamat indításakor ezeket a nem kötelező argumentumokat adja át az MPV-nek.",
         "MPV_PLAYER_ARGUMENTS": "MPV-argumentumok",
         "MPV_REUSE_INSTANCE_LABEL": "MPV-példány újrafelhasználása",
         "MPV_REUSE_INSTANCE_DESCRIPTION": "Bekapcsolásakor az alkalmazás ugyanabban az MPV-ablakban játssza le a különböző adatfolyamokat. Kikapcsolásakor minden adatfolyam új MPV-ablakban nyílik meg.",
@@ -746,7 +746,7 @@
         "VLC_PLAYER_PATH_DESCRIPTION": "Adja meg a VLC elérési útját. macOS rendszeren használható a VLC alkalmazáscsomag, például /Applications/VLC.app, vagy a futtatható fájl elérési útja.",
         "VLC_PLAYER_PATH": "A VLC-lejátszó elérési útja",
         "VLC_PLAYER_ARGUMENTS_LABEL": "VLC parancssori argumentumai",
-        "VLC_PLAYER_ARGUMENTS_DESCRIPTION": "Az IPTVnator új külső lejátszófolyamat indításakor ezeket a nem kötelező argumentumokat adja át a VLC-nek.",
+        "VLC_PLAYER_ARGUMENTS_DESCRIPTION": "Az SmartView új külső lejátszófolyamat indításakor ezeket a nem kötelező argumentumokat adja át a VLC-nek.",
         "VLC_PLAYER_ARGUMENTS": "VLC-argumentumok",
         "EXTERNAL_PLAYER_ARGUMENTS_HINT": "Soronként egy argumentumot adjon meg. Az alkalmazás ezeket az adatfolyamhoz tartozó IPTVnator-beállítások előtt alkalmazza.",
         "VLC_REUSE_INSTANCE_LABEL": "VLC-példány újrafelhasználása",
@@ -822,7 +822,7 @@
         "APP_UPDATE_CHANNEL_RETAINED_HINT": "Ezt a frissítést a következő csatornán találtuk: {{current}}. A „{{next}}” csatornán még nem történt frissítéskeresés.",
         "APP_UPDATE_CHANNEL_NIGHTLY_WARNING": "A „Fejlesztői (Nightly)” kiadások a master ág nem tesztelt pillanatképei. Előfordulhat, hogy nem működnek megfelelően, az általuk végzett adatbázis-módosítások pedig visszafordíthatatlanok. Ha visszavált a „Stabil” csatornára, a jelenlegi fejlesztői kiadás addig marad telepítve, amíg meg nem jelenik egy nála újabb stabil kiadás. Váltás előtt készítsen biztonsági mentést a forrásairól.",
         "APP_UPDATE_CHECK_ON_STARTUP": "Frissítések keresése indításkor",
-        "APP_UPDATE_CHECK_ON_STARTUP_DESCRIPTION": "Az IPTVnator minden indításkor ellenőrzi, hogy elérhető-e új verzió. Ha kikapcsolja ezt a beállítást, ezen az oldalon indíthat kézi frissítéskeresést. A módosítás az alkalmazás következő indításakor lép érvénybe.",
+        "APP_UPDATE_CHECK_ON_STARTUP_DESCRIPTION": "Az SmartView minden indításkor ellenőrzi, hogy elérhető-e új verzió. Ha kikapcsolja ezt a beállítást, ezen az oldalon indíthat kézi frissítéskeresést. A módosítás az alkalmazás következő indításakor lép érvénybe.",
         "APP_UPDATE_NIGHTLY_ON_STABLE_HINT": "Jelenleg a Fejlesztői (Nightly) kiadást használja. A Stabil csatorna akkor kínálja fel a következő végleges változatot, ha az újabb a telepítettnél.",
         "EMBEDDED_MPV_ENGINE": "Embedded MPV videómotor",
         "EMBEDDED_MPV_NATIVE_VIEW": "Embedded MPV: kompatibilitási mód",
@@ -1073,7 +1073,7 @@
         "SIGN_IN_HINT": "A tokent a kiszolgáló IPTVNATOR_ACCESS_TOKEN beállításánál találja.",
         "SIGN_IN_REJECTED": "A kiszolgáló elutasította a tokent. Ellenőrizze, majd próbálja újra.",
         "SIGN_IN_UNREACHABLE": "A kiszolgáló nem érhető el. Ellenőrizze a kapcsolatot, majd próbálja újra.",
-        "SIGN_IN_STORAGE": "Ez a böngésző nem engedi, hogy az IPTVnator megőrizze a tokent. Engedélyezze a webhelyadatokat ehhez az oldalhoz, és próbálja újra.",
+        "SIGN_IN_STORAGE": "Ez a böngésző nem engedi, hogy az SmartView megőrizze a tokent. Engedélyezze a webhelyadatokat ehhez az oldalhoz, és próbálja újra.",
         "SIGN_IN_CONTINUE": "Tovább",
         "STATUS_ONLINE": "Kapcsolat a kiszolgálóval létrejött",
         "STATUS_OFFLINE": "A kiszolgáló nem érhető el",
@@ -1497,10 +1497,10 @@
         "RETRY": "Újrapróbálkozás",
         "ALLOW_PRIVATE_SOURCE": "Forrás engedélyezése",
         "ALLOW_PRIVATE_SOURCE_TITLE": "Engedélyezi a magánhálózaton található EPG-forrást?",
-        "ALLOW_PRIVATE_SOURCE_WARNING": "Csak akkor engedélyezze, ha megbízik az EPG-forrásban. Az IPTVnator engedélyezi, hogy a megadott EPG URL-címe magánhálózati vagy helyi hálózati címekhez kapcsolódjon.",
+        "ALLOW_PRIVATE_SOURCE_WARNING": "Csak akkor engedélyezze, ha megbízik az EPG-forrásban. Az SmartView engedélyezi, hogy a megadott EPG URL-címe magánhálózati vagy helyi hálózati címekhez kapcsolódjon.",
         "TRUST_TLS_HOST": "Kiszolgáló megbízhatónak jelölése",
         "TRUST_TLS_HOST_TITLE": "Megbízik ebben a kiszolgálóban az érvénytelen tanúsítvány ellenére?",
-        "TRUST_TLS_HOST_WARNING": "Csak akkor folytassa, ha megbízik ebben a kiszolgálóban. Az IPTVnator ennél a kiszolgálónál engedélyezi az érvénytelen TLS-tanúsítványokat, más kiszolgálóknál azonban továbbra is érvényes tanúsítványt követel meg.",
+        "TRUST_TLS_HOST_WARNING": "Csak akkor folytassa, ha megbízik ebben a kiszolgálóban. Az SmartView ennél a kiszolgálónál engedélyezi az érvénytelen TLS-tanúsítványokat, más kiszolgálóknál azonban továbbra is érvényes tanúsítványt követel meg.",
         "CURRENT_PROGRAM": "Aktuális műsor",
         "ARCHIVE_PLAYBACK": "Műsor visszanézése",
         "COLLAPSE_PANEL": "EPG-panel összecsukása",
@@ -1621,7 +1621,7 @@
     "NO": "Nem",
     "MENU": {
         "OPEN": "Menü megnyitása",
-        "SUPPORT_ARIA": "Az IPTVnator támogatása a GitHubon",
+        "SUPPORT_ARIA": "Az SmartView támogatása a GitHubon",
         "SETTINGS_ARIA": "Beállítások megnyitása",
         "BUG_REPORT": "Hibabejelentés",
         "WHAT_IS_NEW": "Újdonságok",
@@ -1630,10 +1630,10 @@
         "SUPPORT_PROJECT": "A projekt támogatása"
     },
     "ABOUT": {
-        "TITLE": "Az IPTVnator névjegye",
+        "TITLE": "Az SmartView névjegye",
         "DESCRIPTION": "Több platformon használható IPTV-lejátszó M3U- és M3U8-lejátszási listák, kedvencek, elektronikus műsorújság, műsorarchívum és visszanézhető adások támogatásával.",
         "VERSION": "Verzió",
-        "GITHUB_TOOLTIP": "Az IPTVnator GitHub-adattára",
+        "GITHUB_TOOLTIP": "Az SmartView GitHub-adattára",
         "BUY_ME_A_COFFEE_TOOLTIP": "Hívjon meg egy kávéra",
         "TWITTER_TOOLTIP": "Megosztás a Twitteren"
     },
@@ -1875,7 +1875,7 @@
             "NO_SIGNAL": {
                 "PLATE": "Nincs jel",
                 "TITLE": "{{name}} nem válaszol",
-                "DESCRIPTION": "A forrás nem válaszolt. Lehet, hogy átmenetileg nem elérhető, vagy megváltozott a szerver címe. Az IPTVnator a háttérben tovább próbálkozik."
+                "DESCRIPTION": "A forrás nem válaszolt. Lehet, hogy átmenetileg nem elérhető, vagy megváltozott a szerver címe. Az SmartView a háttérben tovább próbálkozik."
             },
             "OFF_AIR": {
                 "PLATE": "Adásszünet",
@@ -1890,7 +1890,7 @@
             "INTERFERENCE": {
                 "PLATE": "Interferencia",
                 "TITLE": "{{name}} hibát küldött vissza",
-                "DESCRIPTION": "A forrás válaszolt, de nem olyan katalógussal, amit az IPTVnator olvasni tud. Próbáld újra. Ha ismétlődik, ellenőrizd a forrás beállításait."
+                "DESCRIPTION": "A forrás válaszolt, de nem olyan katalógussal, amit az SmartView olvasni tud. Próbáld újra. Ha ismétlődik, ellenőrizd a forrás beállításait."
             },
             "UPDATE_LOGIN": "Belépés frissítése",
             "CHECK_AGAIN": "Újraellenőrzés",
@@ -2113,7 +2113,7 @@
         },
         "ERROR_REASON": {
             "NETWORK": "A kapcsolat megszakadt. A letöltés folytatásához próbálja újra.",
-            "RESTART": "A letöltés az IPTVnator bezárásakor leállt. A folytatáshoz próbálja újra.",
+            "RESTART": "A letöltés az SmartView bezárásakor leállt. A folytatáshoz próbálja újra.",
             "STORAGE": "Nem sikerült a letöltési mappába írni. Ellenőrizze a szabad tárhelyet és az írási jogosultságokat.",
             "SOURCE": "A forrás megtagadta a fájl letöltését.",
             "GENERIC": "Nem sikerült befejezni a letöltést. Próbálja újra, vagy távolítsa el a letöltést."
@@ -2141,7 +2141,7 @@
         "STOP_RECORDING": "Felvétel leállítása",
         "REMOVE_RECORDING_DIALOG": {
             "TITLE": "Eltávolítja a felvételt a kezelőből?",
-            "MESSAGE": "A művelet eltávolítja a bejegyzést az IPTVnator alkalmazásból. A felvett fájl a lemezen marad."
+            "MESSAGE": "A művelet eltávolítja a bejegyzést az SmartView alkalmazásból. A felvett fájl a lemezen marad."
         },
         "RECORDING_DETAIL": {
             "PROGRAMS": "Felvett műsorok",
@@ -2152,7 +2152,7 @@
         "REMOVE_FROM_MANAGER": "Eltávolítás a letöltéskezelőből",
         "REMOVE_COMPLETED_DIALOG": {
             "TITLE": "Eltávolítja a letöltéskezelőből?",
-            "MESSAGE": "A művelet eltávolítja a bejegyzést az IPTVnator letöltéskezelőjéből. A letöltött médiafájl a lemezen marad."
+            "MESSAGE": "A művelet eltávolítja a bejegyzést az SmartView letöltéskezelőjéből. A letöltött médiafájl a lemezen marad."
         },
         "REMOVE_PARTIAL_DIALOG": {
             "TITLE": "Eltávolítja a részleges letöltést?",
@@ -2637,7 +2637,7 @@
         },
         "SHORTCUTS": {
             "TITLE": "Billentyűparancsok",
-            "SUBTITLE": "Az IPTVnator munkaterületének, navigációjának, lejátszójának, párbeszédpaneljeinek és listáinak billentyűparancsai.",
+            "SUBTITLE": "Az SmartView munkaterületének, navigációjának, lejátszójának, párbeszédpaneljeinek és listáinak billentyűparancsai.",
             "PLATFORM": {
                 "MAC": "macOS billentyűkiosztás",
                 "OTHER": "Windows/Linux billentyűkiosztás"
@@ -2872,8 +2872,8 @@
         "ACCESS_AUDIENCE": "Cloudflare Access-alkalmazás AUD-azonosítója",
         "MANAGE_CONNECTOR": "A mellékelt Cloudflare-összekötő futtatása",
         "CONNECT_DEVICE": "Eszköz csatlakoztatása",
-        "SCAN_IN_APP": "Olvassa be ezt a kódot az androidos IPTVnator alkalmazásban, vagy nyissa meg a párosítási hivatkozást egy böngészőben.",
-        "SCAN_CLOUDFLARE": "Olvassa be a QR-kódot az androidos IPTVnator alkalmazásban, majd jelentkezzen be a Cloudflare-en keresztül. Másik lehetőségként nyissa meg a párosítási hivatkozást egy böngészőben. A hivatkozással egyetlen eszköz csatlakoztatható.",
+        "SCAN_IN_APP": "Olvassa be ezt a kódot az androidos SmartView alkalmazásban, vagy nyissa meg a párosítási hivatkozást egy böngészőben.",
+        "SCAN_CLOUDFLARE": "Olvassa be a QR-kódot az androidos SmartView alkalmazásban, majd jelentkezzen be a Cloudflare-en keresztül. Másik lehetőségként nyissa meg a párosítási hivatkozást egy böngészőben. A hivatkozással egyetlen eszköz csatlakoztatható.",
         "MODE_INVALID": "Ellenőrizze a kiszolgáló kiválasztott üzemmódjának beállításait.",
         "ERROR_tls": "Nem sikerült betölteni a tanúsítványt vagy a privát kulcsot.",
         "ERROR_connector": "Nem sikerült elindítani a Cloudflare-összekötőt.",
@@ -2942,13 +2942,13 @@
         "MANUAL_CLOUDFLARE_SETUP": "A Cloudflare kézi beállítása",
         "CLOUDFLARE_START": "Cloudflare-összekötő indítása",
         "CLOUDFLARE_DESCRIPTION": "A Cloudflare kezelőfelületén hozzon létre egy elnevezett alagutat, majd állítson be hozzá egy nyilvános gazdagépnevet, amely az alább megadott helyi kiszolgálóvégpontra mutat. Itt adja meg a nyilvános HTTPS-címet és az alagúttokent.",
-        "CLOUDFLARE_AUTH": "Hozzon létre Cloudflare Access-szabályzatot a nyilvános gazdagépnévhez, majd az összekötő elindítása előtt engedélyezze az útvonalon a „Protect with Access” beállítást. Az eszközöknek az IPTVnator hozzáférési kódjára is szükségük van.",
+        "CLOUDFLARE_AUTH": "Hozzon létre Cloudflare Access-szabályzatot a nyilvános gazdagépnévhez, majd az összekötő elindítása előtt engedélyezze az útvonalon a „Protect with Access” beállítást. Az eszközöknek az SmartView hozzáférési kódjára is szükségük van.",
         "CLOUDFLARE_TOKEN": "Cloudflare-alagúttoken",
-        "CLOUDFLARE_TOKEN_HINT": "Az IPTVnator az operációs rendszer biztonságos tárolójában menti el a tokent.",
+        "CLOUDFLARE_TOKEN_HINT": "Az SmartView az operációs rendszer biztonságos tárolójában menti el a tokent.",
         "CLOUDFLARE_TOKEN_SAVED": "A mentett alagúttoken használatához hagyja üresen a mezőt.",
         "CLOUDFLARE_STORAGE_UNAVAILABLE": "A hitelesítő adatok biztonságos tárolása nem érhető el. A mellékelt összekötő használatához engedélyezze az operációs rendszer hitelesítőadat-tárolóját.",
         "CLOUDFLARE_PROTECTED": "Beállítottam a Cloudflare Access szolgáltatást, és engedélyeztem a „Protect with Access” funkciót.",
-        "CLOUDFLARE_VERIFY": "Nyissa meg a nyilvános gazdagépnevéhez tartozó címet privát böngészőablakban, és ellenőrizze, hogy a Cloudflare Access még az IPTVnator hozzáférési kódjának bekérése előtt bejelentkezést kér-e.",
+        "CLOUDFLARE_VERIFY": "Nyissa meg a nyilvános gazdagépnevéhez tartozó címet privát böngészőablakban, és ellenőrizze, hogy a Cloudflare Access még az SmartView hozzáférési kódjának bekérése előtt bejelentkezést kér-e.",
         "CLOUDFLARE_VERIFIED": "Privát böngészőablakban ellenőriztem a Cloudflare Access-bejelentkezést.",
         "CLOUDFLARE_FORGET": "Mentett alagúttoken törlése",
         "CLOUDFLARE_FORGET_FAILED": "Nem sikerült törölni a mentett alagúttokent. Állítsa le az összekötőt, majd próbálja újra.",
@@ -2968,8 +2968,8 @@
         "HTTPS_ENABLED": "A HTTPS-hozzáféréshez szükséges helyi végpont engedélyezve van. A kapcsolatot és a bejelentkezést a külső proxy kezeli. A nyilvános elérhetőség ellenőrzése még nem történt meg.",
         "HTTPS_FAILED": "Nem sikerült engedélyezni a HTTPS-hozzáféréshez szükséges helyi végpontot. Ellenőrizze, hogy a 4335-ös port szabad-e. Az otthoni hálózati hozzáférés változatlan marad.",
         "HTTPS_LOCAL_ORIGIN": "Továbbítsa a proxy forgalmát erre a helyi kiszolgálóvégpontra, a nyilvános Host-fejléc megőrzésével:",
-        "HTTPS_AUTH": "A cím nyilvánossá tétele előtt állítsa be az átjárón keresztüli bejelentkezést. Cloudflare használata esetén hozzon létre Cloudflare Access-szabályzatot, és engedélyezze a „Protect with Access” beállítást. Az eszközöknek az IPTVnator hozzáférési kódjára is szükségük lesz. A HTTPS-hozzáférés leállításakor a helyi végpont megszűnik, az alagútkapcsolat azonban megmarad. Az IPTVnator újraindítása után ismét engedélyezze a HTTPS-hozzáférést.",
-        "DESCRIPTION": "A kiszolgáló az IPTVnator futása közben akkor is működik, ha az alkalmazás ablakát minimalizálja. Az alkalmazás bezárásakor leáll.",
+        "HTTPS_AUTH": "A cím nyilvánossá tétele előtt állítsa be az átjárón keresztüli bejelentkezést. Cloudflare használata esetén hozzon létre Cloudflare Access-szabályzatot, és engedélyezze a „Protect with Access” beállítást. Az eszközöknek az SmartView hozzáférési kódjára is szükségük lesz. A HTTPS-hozzáférés leállításakor a helyi végpont megszűnik, az alagútkapcsolat azonban megmarad. Az SmartView újraindítása után ismét engedélyezze a HTTPS-hozzáférést.",
+        "DESCRIPTION": "A kiszolgáló az SmartView futása közben akkor is működik, ha az alkalmazás ablakát minimalizálja. Az alkalmazás bezárásakor leáll.",
         "SETUP_GUIDE": "Útmutató a kiszolgáló futtatásához ezen a számítógépen",
         "CLIENT_GUIDE": "Útmutató a meglévő kiszolgálóhoz való csatlakozáshoz",
         "CLIENT_TITLE": "Kapcsolat ezen az eszközön",
@@ -2997,13 +2997,13 @@
         "SHOW_CODE": "Hozzáférési kód megjelenítése",
         "HIDE_CODE": "Hozzáférési kód elrejtése",
         "CODE_FAILED": "Nem sikerült kiolvasni a kiszolgáló hozzáférési kódját.",
-        "PAIR_SCAN": "A kód beolvasásához koppintson a QR-ikonra a „Kapcsolat” menüpontban. Telefonja kamerájával is beolvashatja a kódot, majd az IPTVnator alkalmazásban megnyithatja a hivatkozást a hozzáférés kérelmezéséhez. Mindkét eszköz ugyanahhoz a hálózathoz csatlakozzon."
+        "PAIR_SCAN": "A kód beolvasásához koppintson a QR-ikonra a „Kapcsolat” menüpontban. Telefonja kamerájával is beolvashatja a kódot, majd az SmartView alkalmazásban megnyithatja a hivatkozást a hozzáférés kérelmezéséhez. Mindkét eszköz ugyanahhoz a hálózathoz csatlakozzon."
     },
     "SOURCE_SYNC": {
         "ABOUT_TITLE": "A kiszolgálón keresztüli szinkronizálásról",
         "ABOUT_PURPOSE": "Ha eszközeit ugyanahhoz az IPTVnator-kiszolgálóhoz csatlakoztatja, megoszthatja köztük a forrásokat. Külön engedélyezheti a kedvencek, a lejátszási pozíciók és a megtekintési előzmények szinkronizálását is.",
         "ABOUT_PRIVACY": "A szinkronizálás felhőszolgáltatás nélkül működik. A megosztott adatok a kiválasztott kiszolgálón tárolódnak.",
-        "ABOUT_DESKTOP": "Indítsa el a kiszolgálót az asztali alkalmazásban. Ha engedélyezi a hozzáférést, az otthoni hálózat többi eszköze is csatlakozhat. A kiszolgáló az IPTVnator bezárásáig fut, akkor is, ha az alkalmazás ablakát minimalizálja.",
+        "ABOUT_DESKTOP": "Indítsa el a kiszolgálót az asztali alkalmazásban. Ha engedélyezi a hozzáférést, az otthoni hálózat többi eszköze is csatlakozhat. A kiszolgáló az SmartView bezárásáig fut, akkor is, ha az alkalmazás ablakát minimalizálja.",
         "ABOUT_SEPARATE_TITLE": "Különálló kiszolgáló",
         "ABOUT_SEPARATE": "Futtassa az IPTVnatort Docker segítségével egy NAS-on vagy otthoni kiszolgálón. Az eszközök az asztali alkalmazás bezárása után is csatlakozhatnak hozzá, amíg a különálló kiszolgáló működik.",
         "CONNECTION_RECOVERY": "A mentett kiszolgálókapcsolat nem érhető el. Ellenőrizze a böngésző tárhelyét, vagy csatlakozzon újra a Beállítások → Kiszolgáló menüpontban.",
@@ -3048,7 +3048,7 @@
         "SETUP_GUIDE": "Útmutató a kiszolgáló beállításához",
         "URL_HINT": "Adja meg azt a címet, amelyen az IPTVnatort a böngészőjében eléri (például: {{example}}). Az /api útvonalat az alkalmazás automatikusan hozzáfűzi.",
         "URL_INVALID": "Adjon meg teljes, http:// vagy https:// kezdetű URL-címet bejelentkezési adatok, lekérdezési paraméterek és a # utáni URL-töredék nélkül.",
-        "CONNECTION_FAILED": "Nem sikerült csatlakozni. Ellenőrizze a kiszolgáló címét, győződjön meg arról, hogy az IPTVnator fut és erről az eszközről is elérhető, majd próbálja újra."
+        "CONNECTION_FAILED": "Nem sikerült csatlakozni. Ellenőrizze a kiszolgáló címét, győződjön meg arról, hogy az SmartView fut és erről az eszközről is elérhető, majd próbálja újra."
     },
     "ACTIVITY_SYNC": {
         "TITLE": "Megtekintési adatok szinkronizálása",
@@ -3143,7 +3143,7 @@
         "SERVER_SYNC_ABOUT": "Források megosztása az eszközei között a saját kiszolgálóján keresztül",
         "TMDB_TRANSFER": "Mentett TMDB API-kulcs átmásolása egy másik eszközre",
         "UNSAVED_SETTINGS": "Az oldal elhagyása előtt mentse vagy vesse el a módosításokat.",
-        "RELEASE_NOTES": "Az IPTVnator egyes kiadásainak változásai",
+        "RELEASE_NOTES": "Az SmartView egyes kiadásainak változásai",
         "RELEASE_NOTES_VERSION": "Változások – {{version}}",
         "SERVER_MIGRATION": "Helyezze át a lejátszási listákat a kiszolgálóra, hogy minden eszközéről elérhesse őket.",
         "EXTERNAL_PLAYER_TITLE": "Lejátszás külső lejátszóban",

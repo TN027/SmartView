@@ -84,7 +84,7 @@ export function recoverLegacyProfile(): Promise<void> {
                 type: 'error',
                 title: 'Legacy recovery could not finish',
                 message:
-                    'Your current sources are still available. Close the old IPTVnator version and restart to retry. The original data was retained.',
+                    'Your current sources are still available. Close the old SmartView version and restart to retry. The original data was retained.',
             })
             .then(() => undefined);
     }));
@@ -113,9 +113,9 @@ async function recover(): Promise<void> {
         return;
     const { response } = await dialog.showMessageBox({
         type: 'question',
-        title: 'Recover legacy IPTVnator sources',
-        message: 'An older IPTVnator profile was found.',
-        detail: 'Recover all missing sources from this profile? This can also restore sources you intentionally deleted after upgrading. Existing sources and current settings will be kept. The original profile will not be erased. Close the old IPTVnator version before continuing.',
+        title: 'Recover legacy SmartView sources',
+        message: 'An older SmartView profile was found.',
+        detail: 'Recover all missing sources from this profile? This can also restore sources you intentionally deleted after upgrading. Existing sources and current settings will be kept. The original profile will not be erased. Close the old SmartView version before continuing.',
         buttons: ['Keep current sources', 'Recover all missing sources'],
         defaultId: 0,
         cancelId: 0,

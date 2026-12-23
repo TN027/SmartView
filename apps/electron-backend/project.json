@@ -187,7 +187,8 @@
         "serve": {
             "executor": "nx:run-commands",
             "options": {
-                "command": "nx run electron-backend:serve-electron"
+                "command": "node tools/dev/start-desktop.mjs",
+                "forwardAllArgs": true
             }
         },
         "serve-electron": {
@@ -195,11 +196,10 @@
                 "electron-backend:build-worker",
                 "electron-backend:build-embedded-mpv"
             ],
-            "executor": "nx-electron:execute",
+            "executor": "nx:run-commands",
             "options": {
-                "buildTarget": "electron-backend:build",
-                "waitUntilTargets": ["web:serve"],
-                "remoteDebuggingPort": 9222
+                "command": "node tools/dev/start-desktop.mjs --skip-workers",
+                "forwardAllArgs": true
             }
         },
         "package": {

@@ -1,8 +1,41 @@
-# IPTVnator
+# SmartView
 
 <p align="center">
-  <img src="./apps/web/src/assets/icons/favicon.256x256.png" width="96" height="96" alt="IPTVnator icon" />
+  <img src="./apps/web/src/assets/icons/favicon.256x256.png" width="96" height="96" alt="SmartView icon" />
 </p>
+
+> SmartView is based on the open-source [IPTVnator](https://github.com/4gray/iptvnator) project (MIT License — see [`LICENSE.md`](LICENSE.md) and [`TRADEMARK.md`](TRADEMARK.md)). All original UI, playback engines (Media3/ExoPlayer, FFmpeg, HTML5, Video.js, ArtPlayer, Shaka), IPTV providers (Stalker Portal, Xtream Codes, M3U/XMLTV), database architecture, and features are preserved.
+
+## SmartView Quick Start (Windows PowerShell)
+
+```powershell
+# Start frontend + backend + Electron desktop app (reuses localhost:4200 if already running)
+pnpm.cmd run serve:desktop
+
+# Equivalent existing command (also handles an already-running frontend cleanly)
+pnpm.cmd run serve:backend
+
+# Rebuild backend bundle before launching
+node tools/dev/start-desktop.mjs --rebuild
+
+# Run backend preflight checks without launching a window
+node tools/dev/start-desktop.mjs --check-only
+```
+
+> **Note:** On PowerShell systems where script execution policy blocks `pnpm.ps1`, use `pnpm.cmd` instead of `pnpm`.
+
+## SmartView Android TV APK (`com.smartview.tv`)
+
+The Android TV build (`tv-shell/android`) is compiled automatically via GitHub Actions (`.github/workflows/build-tv-shell-apk.yml`) — no local Android Studio, SDK, or NDK installation is required.
+
+1. Push this repository to GitHub (branches `main`, `master`, or `smartview-development`).
+2. Open **Actions → Build SmartView Android TV APK → Run workflow** (or push changes under `tv-shell/`).
+3. Download the **`SmartView-APK`** artifact containing **`SmartView.apk`** (and the LGPL FFmpeg source archive).
+4. Optional release signing: set repository secrets `TVSHELL_KEYSTORE_B64`, `TVSHELL_KEYSTORE_PASSWORD`, `TVSHELL_KEY_ALIAS`, and `TVSHELL_KEY_PASSWORD`. Without secrets, the APK is signed with the versioned debug key (`tv-shell/android/app/debug.keystore`) so newer builds install over older ones.
+
+---
+
+# IPTVnator (Upstream Documentation)
 
 **A free, open-source IPTV player for macOS, Windows, Linux and the browser.**
 Bring your M3U playlists, Xtream Codes account or Stalker portal to watch live

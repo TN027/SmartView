@@ -299,10 +299,14 @@ runEmbeddedMpvRuntimeDiagnosticOrContinue(process.argv, () => {
     Main.bootstrapApp();
 
     // Bootstrap app events after Electron app is ready
-    app.whenReady().then(async () => {
-        traceStartupPhase('app.whenReady');
-        await Main.bootstrapAppEvents();
-    });
+    app.whenReady()
+        .then(async () => {
+            traceStartupPhase('app.whenReady');
+            await Main.bootstrapAppEvents();
+        })
+        .catch((error) => {
+            logger.error('Fatal error during Electron startup:', error);
+        });
 
     // On 'will-quit', held until the DB worker drained its writes; see
     // quit-teardown.ts for why not 'before-quit'.

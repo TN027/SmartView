@@ -12,6 +12,6 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "iptvnator-tv-shell"
+rootProject.name = "smartview-tv"
 include(":backend")
 include(":app")

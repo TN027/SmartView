@@ -126,7 +126,7 @@
     "SHOW_LESS": "Weniger",
     "PLAYLISTS": "Playlisten",
     "HOME": {
-        "TITLE": "IPTVnator",
+        "TITLE": "SmartView",
         "TABS": {
             "FILE_UPLOAD": "Aus Dateisystem hochladen",
             "URL_UPLOAD": "Via URL hinzufügen",
@@ -137,7 +137,7 @@
             "SELECT_PLAYLIST": "Quelle auswählen",
             "UNTITLED_PLAYLIST": "Unbenannte Quelle",
             "PLAYLIST_ACTIONS": "Quellen-Aktionen",
-            "WELCOME_TITLE": "Willkommen bei IPTVnator",
+            "WELCOME_TITLE": "Willkommen bei SmartView",
             "WELCOME_PLATE": "Sendebereit",
             "FEATURE_M3U": "M3U/M3U8-Dateien",
             "FEATURE_XTREAM": "Xtream Codes",
@@ -300,7 +300,7 @@
             "ERROR_TLS_HOST_UNKNOWN": "Der Wiedergabelisten-Host konnte nicht ermittelt werden. Bitte versuche es manuell erneut.",
             "TRUST_TLS_HOST": "Host vertrauen",
             "TRUST_TLS_HOST_TITLE": "Ungültigem Zertifikat vertrauen?",
-            "TRUST_TLS_HOST_WARNING": "Fahre nur fort, wenn du diesem Wiedergabelisten-Host vertraust. IPTVnator erlaubt ungültige TLS-Zertifikate für diesen Host, für andere Hosts sind weiterhin gültige Zertifikate erforderlich."
+            "TRUST_TLS_HOST_WARNING": "Fahre nur fort, wenn du diesem Wiedergabelisten-Host vertraust. SmartView erlaubt ungültige TLS-Zertifikate für diesen Host, für andere Hosts sind weiterhin gültige Zertifikate erforderlich."
         },
         "TEXT_IMPORT": {
             "LABEL": "Füge m3u(8)-Wiedergabeliste hier als Text ein",
@@ -563,7 +563,7 @@
         "TMDB_ATTRIBUTION": "Dieses Produkt verwendet die TMDB API, wird jedoch nicht von TMDB unterstützt oder zertifiziert.",
         "APP_PREFERENCES": "App-Einstellungen",
         "HERO_EYEBROW": "Arbeitsbereich",
-        "HERO_TITLE": "IPTVnator anpassen",
+        "HERO_TITLE": "SmartView anpassen",
         "HERO_DESCRIPTION": "Passen Sie Wiedergabe, Programmführer, Fernzugriff und Datenverwaltung zentral an, ohne den Stil des Arbeitsbereichs zu verlieren.",
         "SUBTITLE": "Die App-Einstellungen ändern",
         "DESCRIPTION": "Bitte vergessen Sie nicht die Änderungen mit dem Speicher-Button zu bestätigen",
@@ -664,7 +664,7 @@
         "EPG_VIEW_MODE_TIMELINE": "Zeitleiste",
         "EPG_VIEW_MODE_LIST": "Liste",
         "STARTUP_BEHAVIOR": "Startansicht",
-        "STARTUP_BEHAVIOR_DESCRIPTION": "Legen Sie fest, ob IPTVnator die erste verfügbare Workspace-Ansicht oder Ihre zuletzt geöffnete Abschnittsansicht startet. Erste Ansicht bedeutet Dashboard, wenn aktiviert, sonst Quellen.",
+        "STARTUP_BEHAVIOR_DESCRIPTION": "Legen Sie fest, ob SmartView die erste verfügbare Workspace-Ansicht oder Ihre zuletzt geöffnete Abschnittsansicht startet. Erste Ansicht bedeutet Dashboard, wenn aktiviert, sonst Quellen.",
         "STARTUP_BEHAVIOR_FIRST_VIEW": "Erste verfügbare Ansicht",
         "STARTUP_BEHAVIOR_RESTORE_LAST_VIEW": "Letzte Ansicht wiederherstellen",
         "STARTUP_WINDOW_MODE": "Fenster beim Start",
@@ -684,7 +684,7 @@
         "COLLECTION_SCOPE_ALL": "Immer alle Quellen",
         "COLLECTION_SCOPE_SWITCH": "Umschalter im Kopfbereich",
         "VERSION_DESCRIPTION": "Aktuelle Version der Anwendung",
-        "ABOUT_SUBTITLE": "Version, Projekt-Links und Möglichkeiten, IPTVnator zu unterstützen.",
+        "ABOUT_SUBTITLE": "Version, Projekt-Links und Möglichkeiten, SmartView zu unterstützen.",
         "EMBEDDED_MPV_NOTICE_TITLE": "Eingebettete MPV-Laufzeit",
         "EMBEDDED_MPV_NOTICE_DESCRIPTION": "Desktop-Builds können gebündelte libmpv- und FFmpeg-Bibliotheken für den experimentellen eingebetteten MPV-Player enthalten. Eine separate Installation der MPV-App ist nicht erforderlich; externes MPV und VLC bleiben weiterhin als Fallback-Player verfügbar.",
         "COMMUNITY": "Projekt & Community",
@@ -694,10 +694,10 @@
         "LINK_BLOG_DESCRIPTION": "Release Notes, Tipps und Projekt-Updates",
         "LINK_TELEGRAM_DESCRIPTION": "Ankündigungen, Community und Support",
         "SUPPORT_TITLE": "Projekt unterstützen",
-        "SUPPORT_DESCRIPTION": "IPTVnator ist kostenlose Open-Source-Software, die im Offenen entwickelt wird. Wenn sie Teil deines Alltags ist, hilft ein kleiner Beitrag, das Projekt am Leben zu halten und die nächsten Schritte zu gestalten, danke!",
+        "SUPPORT_DESCRIPTION": "SmartView ist kostenlose Open-Source-Software, die im Offenen entwickelt wird. Wenn sie Teil deines Alltags ist, hilft ein kleiner Beitrag, das Projekt am Leben zu halten und die nächsten Schritte zu gestalten, danke!",
         "SUPPORT_SPONSORS_HINT": "Wiederkehrend oder einmalig",
         "SUPPORT_KOFI_HINT": "Spendiere einen Kaffee",
-        "EPG_NOTE": "EPG ist derzeit nur in der Electron-basierten Version von IPTVnator verfügbar.",
+        "EPG_NOTE": "EPG ist derzeit nur in der Electron-basierten Version von SmartView verfügbar.",
         "EPG_NOTE_URL_TEXT": "Hier prüfen",
         "IMPORT_EXPORT_DATA": "Quellen-Backups importieren/exportieren",
         "IMPORT_EXPORT_DATA_DESCRIPTION": "Exportiere oder stelle Quellen-Backups wieder her, einschließlich M3U-Momentaufnahmen, Xtream-/Stalker-Verbindungsmetadaten, Benutzerstatus und EPG-Quell-URLs.",
@@ -733,7 +733,7 @@
         "MPV_COMPATIBLE_PLAYER_TIP": "IINA kann unter macOS als MPV-kompatibler Player gestartet werden, verwende dafür aber den ausführbaren Pfad wie /Applications/IINA.app/Contents/MacOS/iina-cli oder /Applications/IINA.app/Contents/MacOS/IINA. IPTVnator-Steuerung, Positionsabfrage und Wiederverwendung der Instanz sind nur für MPV IPC garantiert.",
         "MPV_PLAYER_PATH": "MPV-Player-Pfad",
         "MPV_PLAYER_ARGUMENTS_LABEL": "mpv-Befehlszeilenargumente",
-        "MPV_PLAYER_ARGUMENTS_DESCRIPTION": "Optionale Argumente, die an mpv übergeben werden, wenn IPTVnator einen neuen externen Player-Prozess startet.",
+        "MPV_PLAYER_ARGUMENTS_DESCRIPTION": "Optionale Argumente, die an mpv übergeben werden, wenn SmartView einen neuen externen Player-Prozess startet.",
         "MPV_PLAYER_ARGUMENTS": "mpv-Argumente",
         "MPV_REUSE_INSTANCE_LABEL": "MPV-Instanz wiederverwenden",
         "MPV_REUSE_INSTANCE_DESCRIPTION": "Wenn aktiviert, wird dasselbe MPV-Fenster zum Abspielen verschiedener Streams wiederverwendet. Wenn deaktiviert, wird jeder Stream in einem neuen MPV-Fenster geöffnet.",
@@ -746,7 +746,7 @@
         "VLC_PLAYER_PATH_DESCRIPTION": "Lege den Pfad zu VLC fest. Unter macOS kannst du das VLC-App-Bundle wie /Applications/VLC.app oder den ausführbaren Pfad verwenden.",
         "VLC_PLAYER_PATH": "VLC-Player-Pfad",
         "VLC_PLAYER_ARGUMENTS_LABEL": "VLC-Befehlszeilenargumente",
-        "VLC_PLAYER_ARGUMENTS_DESCRIPTION": "Optionale Argumente, die an VLC übergeben werden, wenn IPTVnator einen neuen externen Player-Prozess startet.",
+        "VLC_PLAYER_ARGUMENTS_DESCRIPTION": "Optionale Argumente, die an VLC übergeben werden, wenn SmartView einen neuen externen Player-Prozess startet.",
         "VLC_PLAYER_ARGUMENTS": "VLC-Argumente",
         "EXTERNAL_PLAYER_ARGUMENTS_HINT": "Verwende ein Argument pro Zeile. Diese Werte werden vor stream-spezifischen IPTVnator-Optionen angewendet.",
         "VLC_REUSE_INSTANCE_LABEL": "VLC-Instanz wiederverwenden",
@@ -822,7 +822,7 @@
         "APP_UPDATE_CHANNEL_RETAINED_HINT": "Dieses Update wurde im Kanal {{current}} gefunden. Der Kanal {{next}} wurde noch nicht geprüft.",
         "APP_UPDATE_CHANNEL_NIGHTLY_WARNING": "Nightly-Builds sind ungetestete Momentaufnahmen von master. Sie können fehlerhaft sein, und ihre Datenbankänderungen sind dauerhaft: Nach dem Wechsel zurück zu Stable bleibt dieser Build installiert, bis ein neueres stabiles Release erscheint. Sichern Sie zuerst Ihre Quellen.",
         "APP_UPDATE_CHECK_ON_STARTUP": "Beim Start nach Updates suchen",
-        "APP_UPDATE_CHECK_ON_STARTUP_DESCRIPTION": "Bei jedem Start von IPTVnator nach einer neuen Version suchen. Wenn aus, hier manuell prüfen. Gilt ab dem nächsten Start.",
+        "APP_UPDATE_CHECK_ON_STARTUP_DESCRIPTION": "Bei jedem Start von SmartView nach einer neuen Version suchen. Wenn aus, hier manuell prüfen. Gilt ab dem nächsten Start.",
         "APP_UPDATE_NIGHTLY_ON_STABLE_HINT": "Sie verwenden einen Nightly-Build. Der Stable-Kanal bietet das nächste stabile Release an, sobald es neuer als dieser Build ist.",
         "EMBEDDED_MPV_ENGINE": "Embedded-MPV-Videoengine",
         "EMBEDDED_MPV_NATIVE_VIEW": "Embedded MPV: Kompatibilitätsmodus",
@@ -1073,7 +1073,7 @@
         "SIGN_IN_HINT": "Es steht in der Einstellung IPTVNATOR_ACCESS_TOKEN des Servers.",
         "SIGN_IN_REJECTED": "Token abgelehnt. Prüfen Sie es und versuchen Sie es erneut.",
         "SIGN_IN_UNREACHABLE": "Server nicht erreichbar. Prüfen Sie die Verbindung und versuchen Sie es erneut.",
-        "SIGN_IN_STORAGE": "Dieser Browser lässt IPTVnator das Token nicht speichern. Erlauben Sie Websitedaten für diese Seite und versuchen Sie es erneut.",
+        "SIGN_IN_STORAGE": "Dieser Browser lässt SmartView das Token nicht speichern. Erlauben Sie Websitedaten für diese Seite und versuchen Sie es erneut.",
         "SIGN_IN_CONTINUE": "Weiter",
         "STATUS_ONLINE": "Server verbunden",
         "STATUS_OFFLINE": "Server nicht erreichbar",
@@ -1497,10 +1497,10 @@
         "RETRY": "Erneut versuchen",
         "ALLOW_PRIVATE_SOURCE": "Quelle erlauben",
         "ALLOW_PRIVATE_SOURCE_TITLE": "Private Netzwerk-EPG-Quelle erlauben?",
-        "ALLOW_PRIVATE_SOURCE_WARNING": "Erlaube dies nur, wenn du der EPG-Quelle vertraust. IPTVnator lässt diese genaue EPG-URL Verbindungen zu privaten oder lokalen Netzwerkadressen herstellen.",
+        "ALLOW_PRIVATE_SOURCE_WARNING": "Erlaube dies nur, wenn du der EPG-Quelle vertraust. SmartView lässt diese genaue EPG-URL Verbindungen zu privaten oder lokalen Netzwerkadressen herstellen.",
         "TRUST_TLS_HOST": "Host vertrauen",
         "TRUST_TLS_HOST_TITLE": "Ungültigem Zertifikat vertrauen?",
-        "TRUST_TLS_HOST_WARNING": "Fahre nur fort, wenn du diesem Host vertraust. IPTVnator erlaubt ungültige TLS-Zertifikate für diesen Host, für andere Hosts sind weiterhin gültige Zertifikate erforderlich.",
+        "TRUST_TLS_HOST_WARNING": "Fahre nur fort, wenn du diesem Host vertraust. SmartView erlaubt ungültige TLS-Zertifikate für diesen Host, für andere Hosts sind weiterhin gültige Zertifikate erforderlich.",
         "CURRENT_PROGRAM": "Aktuelle Sendung",
         "ARCHIVE_PLAYBACK": "Archivwiedergabe",
         "COLLAPSE_PANEL": "EPG-Panel einklappen",
@@ -1621,7 +1621,7 @@
     "NO": "Nein",
     "MENU": {
         "OPEN": "Menü öffnen",
-        "SUPPORT_ARIA": "IPTVnator auf GitHub unterstützen",
+        "SUPPORT_ARIA": "SmartView auf GitHub unterstützen",
         "SETTINGS_ARIA": "Einstellungen öffnen",
         "BUG_REPORT": "Fehler melden",
         "WHAT_IS_NEW": "Was ist neu",
@@ -1630,7 +1630,7 @@
         "SUPPORT_PROJECT": "Projekt unterstützen"
     },
     "ABOUT": {
-        "TITLE": "Über IPTVnator",
+        "TITLE": "Über SmartView",
         "DESCRIPTION": "Plattformübergreifende IPTV-Player-Anwendung mit mehreren Funktionen wie Unterstützung von M3U- und M3U8-Wiedergabelisten, Favoriten, TV-Guide, TV-Archiv/Catchup und mehr.",
         "VERSION": "Version",
         "GITHUB_TOOLTIP": "IPTVnator-Repository auf GitHub",
@@ -1875,7 +1875,7 @@
             "NO_SIGNAL": {
                 "PLATE": "Kein Signal",
                 "TITLE": "{{name}} antwortet nicht",
-                "DESCRIPTION": "Die Quelle hat nicht geantwortet. Sie ist vielleicht kurz offline oder die Serveradresse hat sich geändert. IPTVnator versucht es im Hintergrund weiter."
+                "DESCRIPTION": "Die Quelle hat nicht geantwortet. Sie ist vielleicht kurz offline oder die Serveradresse hat sich geändert. SmartView versucht es im Hintergrund weiter."
             },
             "OFF_AIR": {
                 "PLATE": "Sendepause",
@@ -1890,7 +1890,7 @@
             "INTERFERENCE": {
                 "PLATE": "Störung",
                 "TITLE": "{{name}} hat einen Fehler gemeldet",
-                "DESCRIPTION": "Die Quelle hat geantwortet, aber nicht mit einem Katalog, den IPTVnator lesen kann. Versuch es erneut. Wenn das wieder passiert, prüfe die Quelleneinstellungen."
+                "DESCRIPTION": "Die Quelle hat geantwortet, aber nicht mit einem Katalog, den SmartView lesen kann. Versuch es erneut. Wenn das wieder passiert, prüfe die Quelleneinstellungen."
             },
             "UPDATE_LOGIN": "Anmeldung aktualisieren",
             "CHECK_AGAIN": "Erneut prüfen",
@@ -2113,7 +2113,7 @@
         },
         "ERROR_REASON": {
             "NETWORK": "Die Verbindung wurde unterbrochen. Erneut versuchen, um fortzufahren.",
-            "RESTART": "Beim Beenden von IPTVnator angehalten. Erneut versuchen, um fortzufahren.",
+            "RESTART": "Beim Beenden von SmartView angehalten. Erneut versuchen, um fortzufahren.",
             "STORAGE": "Schreiben in den Download-Ordner nicht möglich. Freien Speicher und Berechtigungen prüfen.",
             "SOURCE": "Die Quelle hat diese Datei abgelehnt.",
             "GENERIC": "Der Download konnte nicht abgeschlossen werden. Erneut versuchen oder entfernen."
@@ -2141,7 +2141,7 @@
         "STOP_RECORDING": "Aufnahme stoppen",
         "REMOVE_RECORDING_DIALOG": {
             "TITLE": "Aufnahme aus dem Manager entfernen?",
-            "MESSAGE": "Dadurch wird der Eintrag aus IPTVnator entfernt. Die aufgenommene Datei bleibt auf der Festplatte erhalten."
+            "MESSAGE": "Dadurch wird der Eintrag aus SmartView entfernt. Die aufgenommene Datei bleibt auf der Festplatte erhalten."
         },
         "RECORDING_DETAIL": {
             "PROGRAMS": "Aufgenommene Sendungen",
@@ -2152,7 +2152,7 @@
         "REMOVE_FROM_MANAGER": "Aus dem Download-Manager entfernen",
         "REMOVE_COMPLETED_DIALOG": {
             "TITLE": "Aus dem Download-Manager entfernen?",
-            "MESSAGE": "Dies entfernt den Eintrag aus IPTVnator. Die heruntergeladene Mediendatei bleibt auf dem Datenträger."
+            "MESSAGE": "Dies entfernt den Eintrag aus SmartView. Die heruntergeladene Mediendatei bleibt auf dem Datenträger."
         },
         "REMOVE_PARTIAL_DIALOG": {
             "TITLE": "Teil-Download entfernen?",
@@ -2637,7 +2637,7 @@
         },
         "SHORTCUTS": {
             "TITLE": "Tastenkürzel",
-            "SUBTITLE": "In IPTVnator verfügbare Tastenkürzel für Arbeitsbereich, Steuerung, Wiedergabe und Dialoge.",
+            "SUBTITLE": "In SmartView verfügbare Tastenkürzel für Arbeitsbereich, Steuerung, Wiedergabe und Dialoge.",
             "PLATFORM": {
                 "MAC": "macOS-Layout",
                 "OTHER": "Windows-/Linux-Layout"
@@ -2872,8 +2872,8 @@
         "ACCESS_AUDIENCE": "Cloudflare Access-Anwendungs-Audience (Zielgruppe)",
         "MANAGE_CONNECTOR": "Integrierten Cloudflare-Connector ausführen",
         "CONNECT_DEVICE": "Gerät verbinden",
-        "SCAN_IN_APP": "Scannen Sie diesen Code in IPTVnator für Android oder öffnen Sie den Kopplungslink im Browser.",
-        "SCAN_CLOUDFLARE": "Scannen Sie den Code in IPTVnator unter Android und melden Sie sich über Cloudflare an, oder öffnen Sie den Kopplungs-Link in einem Browser. Der Link dient zur Verbindung eines Geräts.",
+        "SCAN_IN_APP": "Scannen Sie diesen Code in SmartView für Android oder öffnen Sie den Kopplungslink im Browser.",
+        "SCAN_CLOUDFLARE": "Scannen Sie den Code in SmartView unter Android und melden Sie sich über Cloudflare an, oder öffnen Sie den Kopplungs-Link in einem Browser. Der Link dient zur Verbindung eines Geräts.",
         "MODE_INVALID": "Überprüfen Sie die Einstellungen für diesen Server-Modus.",
         "ERROR_tls": "Das Zertifikat oder der private Schlüssel konnte nicht geladen werden.",
         "ERROR_connector": "Der Cloudflare-Connector konnte nicht gestartet werden.",
@@ -2944,11 +2944,11 @@
         "CLOUDFLARE_DESCRIPTION": "Erstelle einen benannten Tunnel im Cloudflare-Dashboard und füge einen öffentlichen Hostnamen hinzu, der auf den lokalen Ursprung (Origin) verweist. Gib hier die öffentliche HTTPS-Adresse und das Tunnel-Token ein.",
         "CLOUDFLARE_AUTH": "Erstelle eine Cloudflare Access-Richtlinie für den öffentlichen Hostnamen und aktiviere „Protect with Access“ (Schutz durch Access) für die Route, bevor du den Connector startest. Für den Zugriff wird zudem der IPTVnator-Zugangscode benötigt.",
         "CLOUDFLARE_TOKEN": "Cloudflare-Tunnel-Token",
-        "CLOUDFLARE_TOKEN_HINT": "IPTVnator speichert das Token im sicheren Speicher deines Betriebssystems.",
+        "CLOUDFLARE_TOKEN_HINT": "SmartView speichert das Token im sicheren Speicher deines Betriebssystems.",
         "CLOUDFLARE_TOKEN_SAVED": "Leer lassen, um das gespeicherte Tunnel-Token zu verwenden.",
         "CLOUDFLARE_STORAGE_UNAVAILABLE": "Der sichere Speicher für Anmeldedaten ist nicht verfügbar. Aktiviere den Anmeldedatenspeicher deines Betriebssystems, um den integrierten Connector nutzen zu können.",
         "CLOUDFLARE_PROTECTED": "Ich habe Cloudflare Access konfiguriert und „Protect with Access“ aktiviert.",
-        "CLOUDFLARE_VERIFY": "Öffne deinen öffentlichen Hostnamen in einem privaten Browserfenster und vergewissere dich, dass Cloudflare Access eine Anmeldung verlangt, bevor IPTVnator nach dem Zugangscode fragt.",
+        "CLOUDFLARE_VERIFY": "Öffne deinen öffentlichen Hostnamen in einem privaten Browserfenster und vergewissere dich, dass Cloudflare Access eine Anmeldung verlangt, bevor SmartView nach dem Zugangscode fragt.",
         "CLOUDFLARE_VERIFIED": "Ich habe die Anmeldung über Cloudflare Access in einem privaten Fenster überprüft.",
         "CLOUDFLARE_FORGET": "Gespeichertes Tunnel-Token löschen",
         "CLOUDFLARE_FORGET_FAILED": "Das gespeicherte Tunnel-Token konnte nicht gelöscht werden. Stoppe den Connector und versuche es erneut.",
@@ -2968,8 +2968,8 @@
         "HTTPS_ENABLED": "Lokaler HTTPS-Ursprung (Origin) aktiviert. Ihr externer Proxy verwaltet die Verbindung und die Anmeldung; die öffentliche Erreichbarkeit wurde nicht überprüft.",
         "HTTPS_FAILED": "Der HTTPS-Ursprung (Origin) konnte nicht aktiviert werden. Stellen Sie sicher, dass Port 4335 verfügbar ist. Der Zugriff aus dem Heimnetzwerk bleibt unverändert.",
         "HTTPS_LOCAL_ORIGIN": "Proxy zu diesem lokalen Ursprung unter Beibehaltung des öffentlichen Host-Headers:",
-        "HTTPS_AUTH": "Konfigurieren Sie die Gateway-Anmeldung, bevor Sie die Adresse veröffentlichen. Erstellen Sie für Cloudflare eine „Access“-Richtlinie und aktivieren Sie die Option „Protect with Access“. Zudem benötigen die Geräte den IPTVnator-Zugangscode. Durch das Deaktivieren von HTTPS wird der lokale Ursprung geschlossen, während Ihr Tunnel bestehen bleibt. Aktivieren Sie HTTPS nach einem Neustart von IPTVnator erneut.",
-        "DESCRIPTION": "Läuft, solange IPTVnator geöffnet ist, auch minimiert. Beim Beenden der App stoppt der Server.",
+        "HTTPS_AUTH": "Konfigurieren Sie die Gateway-Anmeldung, bevor Sie die Adresse veröffentlichen. Erstellen Sie für Cloudflare eine „Access“-Richtlinie und aktivieren Sie die Option „Protect with Access“. Zudem benötigen die Geräte den IPTVnator-Zugangscode. Durch das Deaktivieren von HTTPS wird der lokale Ursprung geschlossen, während Ihr Tunnel bestehen bleibt. Aktivieren Sie HTTPS nach einem Neustart von SmartView erneut.",
+        "DESCRIPTION": "Läuft, solange SmartView geöffnet ist, auch minimiert. Beim Beenden der App stoppt der Server.",
         "SETUP_GUIDE": "Server auf diesem Computer einrichten",
         "CLIENT_GUIDE": "Mit einem vorhandenen Server verbinden",
         "CLIENT_TITLE": "Verbindung auf diesem Gerät",
@@ -3003,12 +3003,12 @@
         "ABOUT_TITLE": "Über die Server-Synchronisierung",
         "ABOUT_PURPOSE": "Verbinde deine Geräte mit demselben IPTVnator-Server, um Quellen zu teilen. Du kannst auch Favoriten, Wiedergabefortschritt und Verlauf synchronisieren.",
         "ABOUT_PRIVACY": "Die Synchronisierung funktioniert ohne Cloud-Dienste. Gemeinsame Daten werden auf dem von dir gewählten Server gespeichert.",
-        "ABOUT_DESKTOP": "Starte den Server in der Desktop-App. Andere Geräte im Heimnetz können sich verbinden, wenn du den Zugriff erlaubst. Der Server läuft, solange IPTVnator geöffnet ist, auch minimiert.",
+        "ABOUT_DESKTOP": "Starte den Server in der Desktop-App. Andere Geräte im Heimnetz können sich verbinden, wenn du den Zugriff erlaubst. Der Server läuft, solange SmartView geöffnet ist, auch minimiert.",
         "ABOUT_SEPARATE_TITLE": "Separater Server",
-        "ABOUT_SEPARATE": "Betreibe IPTVnator mit Docker auf einem NAS oder Heimserver. Geräte können sich verbinden, solange dieser Server läuft, auch wenn die Desktop-App beendet ist.",
+        "ABOUT_SEPARATE": "Betreibe SmartView mit Docker auf einem NAS oder Heimserver. Geräte können sich verbinden, solange dieser Server läuft, auch wenn die Desktop-App beendet ist.",
         "CONNECTION_RECOVERY": "Die gespeicherte Serververbindung ist nicht verfügbar. Prüfe den Browser-Speicher oder verbinde dich in den Server-Einstellungen erneut.",
         "TITLE": "Konnektivität",
-        "DESCRIPTION": "Verbinden Sie sich mit IPTVnator, das über Docker auf Ihrem Heimserver oder NAS läuft, um Quellen zwischen Geräten zu teilen.",
+        "DESCRIPTION": "Verbinden Sie sich mit SmartView, das über Docker auf Ihrem Heimserver oder NAS läuft, um Quellen zwischen Geräten zu teilen.",
         "URL": "Adresse des IPTVnator-Servers",
         "TOKEN": "Zugriffstoken (optional)",
         "TOKEN_HINT": "Verwenden Sie den auf dem Server gesetzten IPTVNATOR_ACCESS_TOKEN oder fragen Sie dessen Besitzer. Ohne konfiguriertes Token bleibt das Feld leer.",
@@ -3046,9 +3046,9 @@
         "STATE_locked": "Geben Sie ein gültiges Zugriffstoken ein.",
         "STATE_conflict": "Die Quelle wurde auf einem anderen Gerät geändert. Aktualisieren und erneut bearbeiten.",
         "SETUP_GUIDE": "Server einrichten",
-        "URL_HINT": "Verwenden Sie die Adresse, unter der Sie IPTVnator im Browser öffnen ({{example}}). Der Pfad /api wird automatisch ergänzt.",
+        "URL_HINT": "Verwenden Sie die Adresse, unter der Sie SmartView im Browser öffnen ({{example}}). Der Pfad /api wird automatisch ergänzt.",
         "URL_INVALID": "Geben Sie eine vollständige http://- oder https://-Adresse ohne Anmeldedaten, Abfrageparameter oder #-Fragment ein.",
-        "CONNECTION_FAILED": "Verbindung fehlgeschlagen. Prüfen Sie die Serveradresse, ob IPTVnator läuft und von diesem Gerät erreichbar ist, und versuchen Sie es erneut."
+        "CONNECTION_FAILED": "Verbindung fehlgeschlagen. Prüfen Sie die Serveradresse, ob SmartView läuft und von diesem Gerät erreichbar ist, und versuchen Sie es erneut."
     },
     "ACTIVITY_SYNC": {
         "TITLE": "Wiedergabe synchronisieren",
