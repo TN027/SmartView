@@ -235,17 +235,18 @@ export function withStalkerPlayer() {
                     // as ITV: without the mac cookie/Bearer token an
                     // auth-enforcing portal answers 403 (they previously
                     // carried no portal headers at all — audit finding 5).
+                    const playbackPlaylist = portalRepair.applyOverride(playlist);
                     const token = stalkerSession.getCachedToken(playlist._id);
                     const headers = buildStalkerExternalPlaybackHeaders(
-                        playlist,
+                        playbackPlaylist,
                         token,
                         streamUrl
                     );
                     const crossOriginStream = isCrossOriginStalkerStream(
-                        playlist,
+                        playbackPlaylist,
                         streamUrl
                     );
-                    const portalOrigin = getStalkerPortalOrigin(playlist);
+                    const portalOrigin = getStalkerPortalOrigin(playbackPlaylist);
 
                     return {
                         streamUrl,
@@ -257,14 +258,14 @@ export function withStalkerPlayer() {
                         headers,
                         userAgent:
                             headers['User-Agent'] ||
-                            playlist.userAgent ||
+                            playbackPlaylist.userAgent ||
                             STALKER_MAG_USER_AGENT,
                         referer: crossOriginStream
                             ? undefined
-                            : playlist.referrer || portalOrigin,
+                            : playbackPlaylist.referrer || portalOrigin,
                         origin: crossOriginStream
                             ? undefined
-                            : playlist.origin || portalOrigin,
+                            : playbackPlaylist.origin || portalOrigin,
                         catalogIdentity:
                             !isEpisode &&
                             item?.id != null &&

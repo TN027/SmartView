@@ -80,8 +80,6 @@ export class WebPlayerRecoveryActions {
         }
         const playback = this.options.currentPlayback();
         if (
-            playback.isLive === true ||
-            playback.contentInfo?.contentType !== 'episode' ||
             !android.canOpen(playback)
         ) {
             return;
@@ -100,7 +98,7 @@ export class WebPlayerRecoveryActions {
         this.autoOpenedNativeKey = sessionKey;
         android.open(
             playback,
-            false,
+            playback.isLive === true,
             this.options.startTime?.() ?? 0,
             this.options.captions?.() ?? false,
             this.options.surface,

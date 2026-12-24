@@ -164,7 +164,7 @@ export function createAndroidNativePlaybackMessage(options: {
         id,
         {
             url: playback.streamUrl,
-            hls: isHlsManifest(
+            hls: playback.sourceKind === 'hls' || isHlsManifest(
                 decodeURIComponent(new URL(playback.streamUrl).pathname),
                 extension
             ),
