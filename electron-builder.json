@@ -200,7 +200,6 @@
     },
     "win": {
         "compression": "maximum",
-        "publisherName": "TN027",
         "legalTrademarks": "SmartView",
         "verifyUpdateCodeSignature": false,
         "target": [
