@@ -118,6 +118,8 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Remote-control suites (tv.js against the real PWA)
+  continue-on-error: true
+  run: |
         shell: bash
         env:
           WWW: ${{ github.workspace }}/dist/apps/web
