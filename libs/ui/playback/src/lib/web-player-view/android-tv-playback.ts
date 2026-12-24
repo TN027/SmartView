@@ -156,10 +156,11 @@ export class AndroidTvPlayback {
         });
     }
 
-    private isVodEpisode(playback: ResolvedPortalPlayback): boolean {
+    private isVodPlayback(playback: ResolvedPortalPlayback): boolean {
+        const contentType = playback.contentInfo?.contentType;
         return (
             playback.isLive !== true &&
-            playback.contentInfo?.contentType === 'episode'
+            (contentType === 'episode' || contentType === 'vod')
         );
     }
 
@@ -182,7 +183,7 @@ export class AndroidTvPlayback {
             this.isShell &&
             !this.parentalLock?.enabled() &&
             (!playback.requiresFreshStreamUrl ||
-                this.isVodEpisode(playback) ||
+                this.isVodPlayback(playback) ||
                 (this.needsFreshLink(playback) &&
                     this.freshLive?.resolver()?.available() === true)) &&
             isAndroidNativePlayable(playback)

@@ -4,6 +4,7 @@ import {
     SMARTVIEW_AUTH_API_URL,
     SMARTVIEW_AUTH_DB_NAME,
     SMARTVIEW_AUTH_DB_VERSION,
+    SMARTVIEW_AUTH_OFFLINE_GRACE_MS,
     SMARTVIEW_AUTH_POLL_MS,
     SMARTVIEW_AUTH_RECORD_KEY,
     SMARTVIEW_AUTH_REVERIFY_MS,
@@ -35,6 +36,9 @@ export interface SmartViewPublicSettings {
     payment_instructions: string;
     allow_payment_proof: boolean;
     support_contact: string;
+    min_supported_version?: string;
+    latest_app_version?: string;
+    update_message?: string;
     maintenance_mode: boolean;
     maintenance_message: string;
 }
@@ -117,6 +121,8 @@ export class SmartViewAuthService implements OnDestroy {
     readonly mobileQrDataUrl = signal('');
     readonly mobileQrLoading = signal(false);
     readonly offlineGraceActive = signal(false);
+    readonly updateAvailable = signal(false);
+    readonly versionBlocked = signal(false);
     readonly platform = signal(detectSmartViewPlatform());
     readonly isAndroidTv = signal(detectSmartViewPlatform() === 'android-tv');
 
@@ -203,6 +209,7 @@ export class SmartViewAuthService implements OnDestroy {
                     ...data.settings,
                 };
                 this.settings.set(merged);
+                this.applyVersionPolicy(merged);
                 if (!this.customPrice()) {
                     this.effectivePrice.set(merged.purchase_price || '');
                 }
@@ -625,9 +632,37 @@ export class SmartViewAuthService implements OnDestroy {
                     this.startPollTimer();
                 }
             } catch (err) {
-                if (isBackground && this.unlocked()) {
-                    this.offlineGraceActive.set(true);
+                const isSignatureFailure =
+                    err instanceof Error &&
+                    /signature verification failed/i.test(err.message);
+                if (isBackground && this.unlocked() && !isSignatureFailure) {
+                    const stillWithinGrace = await this.checkCachedGrantValid(
+                        this.identity!
+                    );
+                    if (stillWithinGrace) {
+                        this.offlineGraceActive.set(true);
+                        return;
+                    }
+                    // Cached grant or offline grace window expired: lock now.
+                    this.identity!.cachedGrant = null;
+                    await this.saveIdentity(this.identity!).catch(() => undefined);
+                    this.offlineGraceActive.set(false);
+                    this.unlocked.set(false);
+                    this.status.set('EXPIRED');
+                    this.statusReason.set(
+                        'Offline verification grace period expired. Connect to the internet to verify your license.'
+                    );
+                    this.stopReverifyTimer();
+                    this.startPollTimer();
                     return;
+                }
+                if (isSignatureFailure && this.identity) {
+                    this.identity.cachedGrant = null;
+                    await this.saveIdentity(this.identity).catch(() => undefined);
+                    this.unlocked.set(false);
+                    this.status.set('ERROR');
+                    this.stopReverifyTimer();
+                    this.startPollTimer();
                 }
                 if (!this.unlocked()) {
                     this.errorMessage.set(
@@ -695,6 +730,9 @@ export class SmartViewAuthService implements OnDestroy {
                 base64UrlToBytes(payloadB64)
             );
             const payload = JSON.parse(jsonText) as SignedGrantPayload;
+            if (payload.app !== undefined && payload.app !== 'SmartView') {
+                return null;
+            }
             if (payload.device_id !== identity.deviceId) return null;
             if (payload.public_key_hash !== identity.publicKeyHash) return null;
             if (expectedNonce && payload.nonce !== expectedNonce) return null;
@@ -702,6 +740,21 @@ export class SmartViewAuthService implements OnDestroy {
         } catch {
             return null;
         }
+    }
+
+    private applyVersionPolicy(settings: SmartViewPublicSettings): void {
+        const minVersion = (settings.min_supported_version || '').trim();
+        const latestVersion = (settings.latest_app_version || '').trim();
+        const belowMin =
+            Boolean(minVersion) &&
+            compareSmartViewVersions(SMARTVIEW_APP_VERSION, minVersion) < 0;
+        const hasUpdate =
+            Boolean(latestVersion) &&
+            compareSmartViewVersions(SMARTVIEW_APP_VERSION, latestVersion) < 0;
+        // Expose version status for UI notices without locking approved users
+        // while production app_settings still carries legacy min_supported_version.
+        this.versionBlocked.set(belowMin);
+        this.updateAvailable.set(hasUpdate);
     }
 
     private async checkCachedGrantValid(
@@ -717,6 +770,16 @@ export class SmartViewAuthService implements OnDestroy {
         if (!verified || verified.license_status !== 'ACTIVE') return false;
         const now = Date.now();
         if (!Number.isFinite(verified.expires_at_ms) || verified.expires_at_ms <= now) {
+            return false;
+        }
+        // Enforce client-side offline grace ceiling even if a grant carried a wider expiry.
+        if (
+            !Number.isFinite(verified.issued_at_ms) ||
+            now > verified.issued_at_ms + SMARTVIEW_AUTH_OFFLINE_GRACE_MS
+        ) {
+            return false;
+        }
+        if (verified.issued_at_ms > now + 10 * 60 * 1000) {
             return false;
         }
         if (!verified.is_lifetime && verified.license_expires_at) {
@@ -858,6 +921,26 @@ export class SmartViewAuthService implements OnDestroy {
     private hasIndexedDb(): boolean {
         return typeof indexedDB !== 'undefined';
     }
+}
+
+export function compareSmartViewVersions(a: string, b: string): number {
+    const parse = (v: string) =>
+        v
+            .trim()
+            .replace(/^v/i, '')
+            .split(/[.+-]/)
+            .slice(0, 3)
+            .map((part) => {
+                const n = Number.parseInt(part, 10);
+                return Number.isFinite(n) && n >= 0 ? n : 0;
+            });
+    const pa = parse(a);
+    const pb = parse(b);
+    for (let i = 0; i < 3; i++) {
+        const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+        if (diff !== 0) return diff < 0 ? -1 : 1;
+    }
+    return 0;
 }
 
 function reqError(err: DOMException | null): Error {

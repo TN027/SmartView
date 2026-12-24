@@ -95,11 +95,12 @@ export class WebPlayerRecoveryActions {
         if (!eligible) {
             return;
         }
+        const isLive = playback.isLive === true;
         this.autoOpenedNativeKey = sessionKey;
         android.open(
             playback,
-            playback.isLive === true,
-            this.options.startTime?.() ?? 0,
+            isLive,
+            isLive ? 0 : (this.options.startTime?.() ?? 0),
             this.options.captions?.() ?? false,
             this.options.surface,
             true

@@ -1,4 +1,4 @@
-import { mockSmartViewAuth } from './smartview-auth-mock.mjs';
+import { mockSmartViewAuth, waitForSmartViewUnlocked } from './smartview-auth-mock.mjs';
 /**
  * Drives the real IPTVnator PWA (served by devserver/server.mjs) in Chromium
  * using nothing but remote-control keys, through the TV layer.
@@ -51,14 +51,14 @@ async function key(k, times = 1, delay = 150) {
 let failures = 0;
 function check(cond, msg) {
     if (!cond) failures += 1;
-    console.log((cond ? '  âœ“ ' : '  âœ— ') + msg);
+    console.log((cond ? '  ✓ ' : '  ✗ ') + msg);
 }
 /**
  * Explore the focus graph with the D-pad (depth-first, each element tries the
  * four directions in the order given) until the focused element matches `re`.
  */
 async function reach(re, keys = ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft'], max = 80) {
-    const tried = new Map(); // element description â†’ directions already tried from it
+    const tried = new Map(); // element description → directions already tried from it
     const all = ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft'];
     const order = keys.concat(all.filter((k) => !keys.includes(k)));
     for (let i = 0; i < max; i++) {
@@ -74,8 +74,9 @@ async function reach(re, keys = ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLef
 }
 
 console.log('1. load');
-await mockSmartViewAuth(page);
+await mockSmartViewAuth(context);
 await page.goto(URL_, { waitUntil: 'networkidle' });
+await waitForSmartViewUnlocked(page);
 await page.waitForTimeout(1500);
 await snap('loaded');
 check(await page.evaluate(() => !!window.__tvShell), 'TV layer present');
@@ -84,6 +85,7 @@ console.log('  focused:', await focused());
 
 console.log('1b. real Material checkbox remains reachable and visibly focused');
 await page.goto(URL_ + '/workspace/sources', { waitUntil: 'networkidle' });
+await waitForSmartViewUnlocked(page);
 const addStalker = page.getByRole('button', { name: /Add Stalker/i });
 await addStalker.hover();
 check(await addStalker.evaluate((button) => getComputedStyle(button).cursor !== 'none'),
@@ -129,7 +131,7 @@ check(/#username\b/.test(await key('ArrowDown')), 'Down from the last device fie
 await key('Escape');
 await expect(materialDialog).toBeHidden();
 
-console.log('2. rail â†’ Sources â†’ "Add Xtream" with the D-pad only');
+console.log('2. rail → Sources → "Add Xtream" with the D-pad only');
 await page.goto(URL_ + '/workspace/dashboard');
 await expect(page.getByRole('link', { name: 'Dashboard', exact: true })).toBeFocused();
 await key('ArrowDown');
@@ -259,7 +261,7 @@ await page.waitForTimeout(1500);
 await snap('live');
 const path = [];
 for (const k of ['ArrowRight', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown']) {
-    path.push(k.replace('Arrow', '') + 'â†’' + ((await key(k)) || 'âˆ…').slice(0, 60));
+    path.push(k.replace('Arrow', '') + '→' + ((await key(k)) || '∅').slice(0, 60));
 }
 console.log('  ' + path.join('\n  '));
 f = await reach(/Channel \d/i, ['ArrowRight', 'ArrowDown']);
@@ -276,12 +278,12 @@ check(!!streamUrl, 'stream URL known for the external player: ' + streamUrl);
 console.log('5. Back / Menu');
 const handled = await page.evaluate(() => window.__tvShell.back());
 await page.waitForTimeout(800);
-console.log('  back â†’', handled, '| url:', page.url(), '| focused:', await focused());
+console.log('  back →', handled, '| url:', page.url(), '| focused:', await focused());
 await snap('after-back');
 await page.evaluate(() => window.__tvShell.menu());
 await page.waitForTimeout(700);
 st = await state();
-console.log('  menu â†’ scope:', st.scope, '| focused:', st.active);
+console.log('  menu → scope:', st.scope, '| focused:', st.active);
 await snap('after-menu');
 await page.evaluate(() => window.__tvShell.back());
 await page.waitForTimeout(500);
@@ -296,7 +298,7 @@ await page.waitForTimeout(1200);
 await snap('settings');
 console.log('  focused:', await focused());
 const walk = [];
-for (const k of ['ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowDown']) walk.push((await key(k)) || 'âˆ…');
+for (const k of ['ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowDown']) walk.push((await key(k)) || '∅');
 console.log('  ' + walk.map((w) => w.slice(0, 70)).join('\n  '));
 
 console.log('7. Back walks up to the root, then arms the exit instead of dead presses');
@@ -1184,6 +1186,7 @@ console.log('19. under the Android bridge: a text field reached with the D-pad k
         window.TvShell = { postMessage: (data) => { window.__calls.push(JSON.parse(data).map(String).join(' ')); } };
     });
     await tvPage.goto(URL_, { waitUntil: 'networkidle' });
+    await waitForSmartViewUnlocked(tvPage);
     await tvPage.waitForFunction(() => window.__tvShell);
     await tvPage.evaluate(() => {
         document.body.innerHTML = `<button id="tv-before-field" type="button" style="display:block">Synthetic action</button>

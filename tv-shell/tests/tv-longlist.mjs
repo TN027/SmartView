@@ -1,4 +1,4 @@
-import { mockSmartViewAuth } from './smartview-auth-mock.mjs';
+import { mockSmartViewAuth, waitForSmartViewUnlocked } from './smartview-auth-mock.mjs';
 /**
  * Virtual-scroll channel list: Down must keep moving through 180 channels,
  * and the player controls must be reachable from the picture.
@@ -20,10 +20,11 @@ const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, hasTouch: true });
 page.on('console', (m) => { if (m.text().startsWith('[tvshell] bridge')) console.log('  ' + m.text()); });
 let failures = 0;
-const check = (c, m) => { if (!c) failures++; console.log((c ? '  âœ“ ' : '  âœ— ') + m); };
+const check = (c, m) => { if (!c) failures++; console.log((c ? '  ✓ ' : '  ✗ ') + m); };
 
-await mockSmartViewAuth(page);
+await mockSmartViewAuth(page.context());
 await page.goto('http://127.0.0.1:43330/workspace/sources', { waitUntil: 'networkidle' });
+await waitForSmartViewUnlocked(page);
 await page.waitForTimeout(800);
 await page.getByRole('button', { name: /Add M3U/i }).click();
 await page.waitForTimeout(600);
@@ -62,7 +63,7 @@ for (let i = 0; i < 70; i++) {
     numbers.push(number === null ? null : Number(number));
 }
 const last = numbers.filter((n) => n !== null).pop();
-console.log('  channel numbers visited:', numbers.filter((n, i) => i % 7 === 0).join(', '), 'â€¦ last =', last);
+console.log('  channel numbers visited:', numbers.filter((n, i) => i % 7 === 0).join(', '), '… last =', last);
 check(last >= 60, 'Down scrolled through the virtual list past channel 60 (reached ' + last + ')');
 const distinct = new Set(numbers.filter((n) => n !== null));
 check(distinct.size >= 55, `${distinct.size} distinct channels reached in 70 presses`);
@@ -77,8 +78,8 @@ console.log('3. play a channel, reach the player and its controls');
 await key('Enter');
 await page.waitForTimeout(2000);
 const path = [];
-for (let i = 0; i < 4; i++) path.push(((await key('ArrowRight')) || 'âˆ…').slice(0, 70));
-console.log('  Right Ã—4:\n    ' + path.join('\n    '));
+for (let i = 0; i < 4; i++) path.push(((await key('ArrowRight')) || '∅').slice(0, 70));
+console.log('  Right ×4:\n    ' + path.join('\n    '));
 f = await focused();
 const onVideo = /^video/.test(f || '');
 check(onVideo, 'picture reachable with Right: ' + f);
@@ -95,13 +96,13 @@ if (onVideo) {
 }
 if (onVideo) {
     const down = [];
-    for (let i = 0; i < 3; i++) down.push(((await key('ArrowDown', 1, 300)) || 'âˆ…').slice(0, 80));
-    console.log('  Down Ã—3 from the picture:\n    ' + down.join('\n    '));
+    for (let i = 0; i < 3; i++) down.push(((await key('ArrowDown', 1, 300)) || '∅').slice(0, 80));
+    console.log('  Down ×3 from the picture:\n    ' + down.join('\n    '));
     check(down.some((d) => /button/.test(d)), 'buttons reachable below the picture');
     await reach(/^video/, ['ArrowRight', 'ArrowUp']);
     const up = [];
-    for (let i = 0; i < 3; i++) up.push(((await key('ArrowUp', 1, 300)) || 'âˆ…').slice(0, 80));
-    console.log('  Up Ã—3 from the picture:\n    ' + up.join('\n    '));
+    for (let i = 0; i < 3; i++) up.push(((await key('ArrowUp', 1, 300)) || '∅').slice(0, 80));
+    console.log('  Up ×3 from the picture:\n    ' + up.join('\n    '));
     check(up.some((d) => /Copy stream URL|Copy diagnostics|Technical details/i.test(d)), 'the player error overlay actions are reachable');
     await reach(/Copy stream URL/i, ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
     await key('Enter');

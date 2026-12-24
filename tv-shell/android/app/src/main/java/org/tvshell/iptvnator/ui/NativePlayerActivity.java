@@ -67,6 +67,8 @@ public final class NativePlayerActivity extends Activity {
     private boolean live;
     private NativePlaybackRequest.TemporaryEntry temporaryEntry;
     private boolean hls;
+    private boolean triedHlsFallback;
+    private boolean triedProgressiveFallback;
     private boolean autoplay = true;
     private boolean failed;
     private boolean ended;
@@ -125,6 +127,8 @@ public final class NativePlayerActivity extends Activity {
             played = savedState.getLong("played");
             failed = savedState.getBoolean("failed");
             hls = savedState.getBoolean("hls", hls);
+            triedHlsFallback = savedState.getBoolean("triedHlsFallback", false);
+            triedProgressiveFallback = savedState.getBoolean("triedProgressiveFallback", false);
             autoplay = savedState.getBoolean("playWhenReady");
             seedCaptions = savedState.getBoolean("seedCaptions", seedCaptions);
             Bundle tracks = savedState.getBundle("trackPreferences");
@@ -244,15 +248,27 @@ public final class NativePlayerActivity extends Activity {
 
             @Override
             public void onPlayerError(PlaybackException error) {
-                if (!hls && !isFinishing() && error.getCause() instanceof UnrecognizedInputFormatException) {
-                    // A manifest may be served behind an extensionless URL or a redirect.
-                    HttpUrl manifest = entry == null ? stream : entry.prepareHlsManifest();
-                    if (manifest != null) {
-                        hls = true;
-                        prepareStream(manifest);
-                        return;
+                if (!isFinishing()) {
+                    if (!hls && !triedHlsFallback && isUnrecognizedFormat(error)) {
+                        // A manifest may be served behind an extensionless URL or a redirect.
+                        HttpUrl manifest = entry == null ? stream : entry.prepareHlsManifest();
+                        if (manifest != null) {
+                            triedHlsFallback = true;
+                            hls = true;
+                            prepareStream(manifest);
+                            return;
+                        }
+                        retryNeedsFreshLink = true;
+                    } else if (hls && !triedProgressiveFallback && isManifestParseFailure(error)) {
+                        // An extensionless or mislabelled URL may serve progressive MPEG-TS/MP4 instead of HLS.
+                        if (entry == null) {
+                            triedProgressiveFallback = true;
+                            hls = false;
+                            prepareStream(stream);
+                            return;
+                        }
+                        retryNeedsFreshLink = true;
                     }
-                    retryNeedsFreshLink = true;
                 }
                 failed = true;
                 if (retryNeedsFreshLink) {
@@ -382,6 +398,26 @@ public final class NativePlayerActivity extends Activity {
         }
     }
 
+    private static boolean isUnrecognizedFormat(PlaybackException error) {
+        if (error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED) {
+            return true;
+        }
+        Throwable cause = error.getCause();
+        for (int depth = 0; cause != null && depth < 6; depth++) {
+            if (cause instanceof UnrecognizedInputFormatException) return true;
+            cause = cause.getCause();
+        }
+        return false;
+    }
+
+    private static boolean isManifestParseFailure(PlaybackException error) {
+        if (error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED
+            || error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED) {
+            return true;
+        }
+        return isUnrecognizedFormat(error);
+    }
+
     private static boolean hasUnsupportedTrack(Tracks tracks, int type) {
         return tracks.containsType(type) && !tracks.isTypeSupported(type, true);
     }
@@ -455,6 +491,8 @@ public final class NativePlayerActivity extends Activity {
         outState.putLong("played", playedMs());
         outState.putBoolean("failed", failed);
         outState.putBoolean("hls", hls);
+        outState.putBoolean("triedHlsFallback", triedHlsFallback);
+        outState.putBoolean("triedProgressiveFallback", triedProgressiveFallback);
         outState.putBoolean("playWhenReady", autoplay);
         outState.putBoolean("seedCaptions", seedCaptions);
         TrackSelectionParameters tracks = player == null ? trackPreferences : player.getTrackSelectionParameters();

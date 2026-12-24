@@ -478,6 +478,18 @@ it('leaves malformed and credential-bearing URLs to the existing player', () => 
         ).toBe(false);
         expect(
             playback.canOpen({
+                streamUrl: 'https://media.example.test/synthetic-movie.m3u8',
+                title: 'Synthetic movie',
+                requiresFreshStreamUrl: true,
+                contentInfo: {
+                    playlistId: 'synthetic-playlist',
+                    contentXtreamId: 99,
+                    contentType: 'vod',
+                },
+            })
+        ).toBe(true);
+        expect(
+            playback.canOpen({
                 streamUrl: 'https://media.example.test/synthetic-ep.m3u8',
                 title: 'Synthetic episode',
                 requiresFreshStreamUrl: true,
@@ -712,6 +724,28 @@ it('releases a launch whose profile changes while it waits for activity', async 
         expect(playback.suspended()).toBe(false);
     } finally {
         setActivePersonalScope('shared');
+        clear();
+    }
+});
+
+it('handles malformed percent-encoding in stream paths without crashing Media3 handoff', () => {
+    const { clear, fixture, playback, postMessage, surface } = setup();
+    try {
+        const stream = {
+            streamUrl: 'https://media.example.test/live/100%bad/stream',
+            title: 'Synthetic malformed path',
+            isLive: true,
+            sourceKind: 'hls' as const,
+        };
+        playback.open(stream, true, 0, false, surface);
+        fixture.detectChanges();
+        const [command, , request] = JSON.parse(
+            postMessage.mock.lastCall?.[0] as string
+        );
+        expect(command).toBe('playNative');
+        expect(request.hls).toBe(true);
+        expect(request.url).toBe(stream.streamUrl);
+    } finally {
         clear();
     }
 });

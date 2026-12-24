@@ -1365,7 +1365,7 @@ describe('Android TV playback handoff and recovery', () => {
         expect(nextRequests[1][2].url).toBe(nextEpisode.streamUrl);
     });
 
-    it('does not auto-open Media3 for a failing movie or a 404 episode', () => {
+    it('auto-opens Media3 once for failing live channels and movies, but not 404 episodes or disabled Media3', () => {
         const movie = {
             streamUrl: 'https://media.example.test/movie.m3u8',
             title: 'Synthetic movie',
@@ -1395,6 +1395,57 @@ describe('Android TV playback handoff and recovery', () => {
         );
         fixture.detectChanges();
 
+        const movieRequests = postMessage.mock.calls
+            .map(([message]) => JSON.parse(message))
+            .filter(([command]) => command === 'playNative');
+        expect(movieRequests).toHaveLength(1);
+        expect(movieRequests[0][2]).toMatchObject({
+            url: movie.streamUrl,
+            hls: true,
+            live: false,
+        });
+
+        // A live channel failing with HTTP 403 auto-opens Media3 once with live: true and startTime: 0.
+        const liveChannel = {
+            streamUrl: 'https://media.example.test/live/ch-1',
+            title: 'Synthetic live channel',
+            isLive: true,
+            sourceKind: 'hls' as const,
+            headers: { Authorization: 'Bearer live-token' },
+        };
+        fixture.componentRef.setInput('playbackSessionKey', 'synthetic-live-403');
+        fixture.componentRef.setInput('playback', liveChannel);
+        fixture.componentRef.setInput('streamUrl', liveChannel.streamUrl);
+        fixture.componentRef.setInput('startTime', 45);
+        fixture.detectChanges();
+        fixture.componentInstance.handlePlaybackIssue(
+            {
+                code: PlaybackDiagnosticCode.NetworkError,
+                source: PlaybackDiagnosticSource.Vhs,
+                sourceUrl: liveChannel.streamUrl,
+                player: 'videojs',
+                container: 'hls',
+                audioCodecs: [],
+                videoCodecs: [],
+                httpStatus: 403,
+            },
+            fixture.componentInstance.activeBinding()!
+        );
+        fixture.detectChanges();
+
+        const liveRequests = postMessage.mock.calls
+            .map(([message]) => JSON.parse(message))
+            .filter(([command]) => command === 'playNative');
+        expect(liveRequests).toHaveLength(2);
+        expect(liveRequests[1][2]).toMatchObject({
+            url: liveChannel.streamUrl,
+            hls: true,
+            live: true,
+            startTime: 0,
+            headers: { Authorization: 'Bearer live-token' },
+        });
+
+        // A 404 episode must not auto-open Media3.
         const episode = {
             ...movie,
             streamUrl: 'https://media.example.test/series/missing.m3u8',
@@ -1424,10 +1475,33 @@ describe('Android TV playback handoff and recovery', () => {
         );
         fixture.detectChanges();
 
-        expect(
-            postMessage.mock.calls.some(
-                ([message]) => JSON.parse(message)[0] === 'playNative'
-            )
-        ).toBe(false);
+        // When native playback is disabled, even eligible errors must not open Media3.
+        Object.assign(window, { iptvnatorAndroidPlaybackEnabled: false });
+        window.dispatchEvent(
+            new Event('iptvnator:android-playback-availability')
+        );
+        fixture.componentRef.setInput('playbackSessionKey', 'synthetic-disabled');
+        fixture.componentRef.setInput('playback', movie);
+        fixture.componentRef.setInput('streamUrl', movie.streamUrl);
+        fixture.detectChanges();
+        fixture.componentInstance.handlePlaybackIssue(
+            {
+                code: PlaybackDiagnosticCode.UnknownPlaybackError,
+                source: PlaybackDiagnosticSource.Vhs,
+                sourceUrl: movie.streamUrl,
+                player: 'videojs',
+                container: 'm3u8',
+                audioCodecs: [],
+                videoCodecs: [],
+                nativeErrorCode: 4,
+            },
+            fixture.componentInstance.activeBinding()!
+        );
+        fixture.detectChanges();
+
+        const finalRequests = postMessage.mock.calls
+            .map(([message]) => JSON.parse(message))
+            .filter(([command]) => command === 'playNative');
+        expect(finalRequests).toHaveLength(2);
     });
 });

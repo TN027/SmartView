@@ -75,7 +75,7 @@ public class SettingsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = new Prefs(this);
-        tvDevice = true;
+        tvDevice = Prefs.isTvDevice(this);
         setContentView(tvDevice ? R.layout.activity_settings : R.layout.activity_settings_phone);
         if (!tvDevice) {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);

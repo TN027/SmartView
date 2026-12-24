@@ -15,6 +15,24 @@
             </span>
         </header>
 
+        @if (auth.settings().maintenance_mode) {
+            <div class="sv-banner sv-banner-info">
+                {{
+                    auth.settings().maintenance_message ||
+                        'SmartView authorization service is temporarily under maintenance. Please retry shortly.'
+                }}
+            </div>
+        }
+        @if (auth.updateAvailable() && auth.settings().latest_app_version) {
+            <div class="sv-banner sv-banner-info">
+                {{
+                    auth.settings().update_message ||
+                        'A newer SmartView version (' +
+                            auth.settings().latest_app_version +
+                            ') is available.'
+                }}
+            </div>
+        }
         @if (auth.statusReason()) {
             <div class="sv-banner sv-banner-info">{{ auth.statusReason() }}</div>
         }

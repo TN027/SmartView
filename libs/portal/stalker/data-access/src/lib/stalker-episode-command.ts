@@ -58,12 +58,12 @@ export async function resolveStalkerEpisodeCommand(
             continue;
         if (
             file['video_id'] != null &&
-            String(file['video_id']) !== coordinates.movieId
+            String(file['video_id']).trim() !== coordinates.movieId.trim()
         )
             continue;
         if (
             file['series_id'] != null &&
-            String(file['series_id']) !== coordinates.episodeId
+            String(file['series_id']).trim() !== coordinates.episodeId.trim()
         )
             continue;
         const cmd = command(file['cmd']);

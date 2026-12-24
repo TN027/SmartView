@@ -52,6 +52,8 @@ describe('SmartViewAuthGateComponent', () => {
                         checking: signal(false),
                         mobileQrDataUrl: signal(''),
                         mobileQrLoading: signal(false),
+                        updateAvailable: signal(false),
+                        versionBlocked: signal(false),
                         submitActivationRequest: submitSpy,
                         refreshStatus: refreshSpy,
                         generateMobileUploadQr: qrSpy,

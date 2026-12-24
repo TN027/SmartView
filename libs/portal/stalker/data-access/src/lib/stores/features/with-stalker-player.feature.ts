@@ -199,7 +199,10 @@ export function withStalkerPlayer() {
                         throw new Error('nothing_to_play');
                     }
 
+                    const isEpisode =
+                        episodeNum !== undefined || episodeId !== undefined;
                     if (
+                        !isEpisode &&
                         !isStalkerSeriesFlag(item?.is_series) &&
                         shouldResolveMovieFileId(item, cmdToUse)
                     ) {
@@ -226,8 +229,6 @@ export function withStalkerPlayer() {
 
                     recordRecent(streamUrl, item, cmd, thumbnail, title);
 
-                    const isEpisode =
-                        episodeNum !== undefined || episodeId !== undefined;
                     const selectedItemId =
                         normalizeStalkerEntityIdAsNumber(item?.id) ?? 0;
 
@@ -334,9 +335,8 @@ export function withStalkerPlayer() {
                             freshLink,
                         });
 
-                    const playbackPlaylist = freshLink
-                        ? portalRepair.applyOverride(playlist)
-                        : playlist;
+                    const playbackPlaylist =
+                        portalRepair.applyOverride(playlist);
                     const token = stalkerSession.getCachedToken(playlist._id);
                     const headers = buildStalkerExternalPlaybackHeaders(
                         playbackPlaylist,
@@ -453,17 +453,20 @@ export function withStalkerPlayer() {
                     // Radio streams come off the same portal as ITV and are
                     // gated the same way — give them the identical header set
                     // (they previously carried no portal headers at all).
+                    const playbackPlaylist =
+                        portalRepair.applyOverride(playlist);
                     const token = stalkerSession.getCachedToken(playlist._id);
                     const headers = buildStalkerExternalPlaybackHeaders(
-                        playlist,
+                        playbackPlaylist,
                         token,
                         streamUrl
                     );
                     const crossOriginStream = isCrossOriginStalkerStream(
-                        playlist,
+                        playbackPlaylist,
                         streamUrl
                     );
-                    const portalOrigin = getStalkerPortalOrigin(playlist);
+                    const portalOrigin =
+                        getStalkerPortalOrigin(playbackPlaylist);
 
                     return {
                         streamUrl,
@@ -472,14 +475,14 @@ export function withStalkerPlayer() {
                         headers,
                         userAgent:
                             headers['User-Agent'] ||
-                            playlist.userAgent ||
+                            playbackPlaylist.userAgent ||
                             STALKER_MAG_USER_AGENT,
                         referer: crossOriginStream
                             ? undefined
-                            : playlist.referrer || portalOrigin,
+                            : playbackPlaylist.referrer || portalOrigin,
                         origin: crossOriginStream
                             ? undefined
-                            : playlist.origin || portalOrigin,
+                            : playbackPlaylist.origin || portalOrigin,
                     };
                 };
 

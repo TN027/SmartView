@@ -123,6 +123,19 @@ export function isAndroidNativePlayable(
     }
 }
 
+function safeDecodePathname(streamUrl: string): string {
+    try {
+        const pathname = new URL(streamUrl).pathname;
+        try {
+            return decodeURIComponent(pathname);
+        } catch {
+            return pathname;
+        }
+    } catch {
+        return '';
+    }
+}
+
 export function createAndroidNativePlaybackMessage(options: {
     playback: ResolvedPortalPlayback;
     live: boolean;
@@ -164,10 +177,12 @@ export function createAndroidNativePlaybackMessage(options: {
         id,
         {
             url: playback.streamUrl,
-            hls: playback.sourceKind === 'hls' || isHlsManifest(
-                decodeURIComponent(new URL(playback.streamUrl).pathname),
-                extension
-            ),
+            hls:
+                playback.sourceKind === 'hls' ||
+                isHlsManifest(
+                    safeDecodePathname(playback.streamUrl),
+                    extension
+                ),
             live,
             requiresFreshStreamUrl:
                 live && playback.requiresFreshStreamUrl === true,

@@ -800,4 +800,44 @@ describe('withStalkerPlayer', () => {
         expect(playback.referer).toBe('http://demo.example');
         expect(playback.origin).toBe('http://demo.example');
     });
+
+    it('does not overwrite a regular series episode cmd with a movie file id when is_series flag is missing', async () => {
+        store.setSelectedContentType('series');
+        store.setSelectedItem({
+            id: '200',
+            cmd: '/media/series_root.mpg',
+            has_files: true,
+            title: 'Unflagged Series',
+            category_id: 'series',
+        });
+        dataService.sendIpcEvent.mockResolvedValueOnce({
+            js: { cmd: 'https://cdn.example/series-ep-5.m3u8' },
+        });
+
+        const playback = await store.resolveVodPlayback(
+            '/media/series_root.mpg',
+            'Episode 5',
+            '',
+            5,
+            20005
+        );
+
+        expect(dataService.sendIpcEvent).toHaveBeenCalledTimes(1);
+        expect(dataService.sendIpcEvent).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({
+                params: expect.objectContaining({
+                    action: StalkerPortalActions.CreateLink,
+                    cmd: '/media/series_root.mpg',
+                    series: '5',
+                }),
+            })
+        );
+        expect(playback.streamUrl).toBe('https://cdn.example/series-ep-5.m3u8');
+        expect(playback.contentInfo).toMatchObject({
+            contentType: 'episode',
+            contentXtreamId: 20005,
+            seriesXtreamId: 200,
+        });
+    });
 });
