@@ -32,6 +32,11 @@ final class TvShellBridge {
                 Log.i(ShellApp.TAG, "web app ready");
                 activity.onWebAppReady();
                 break;
+            case "setSmartViewAuthorized":
+                if (args.size() > 1 && args.get(1) instanceof Boolean) {
+                    activity.setSmartViewAuthorized((Boolean) args.get(1));
+                }
+                break;
             case "playNative":
                 if (args.size() == 3) {
                     String id = stringAt(args, 1);

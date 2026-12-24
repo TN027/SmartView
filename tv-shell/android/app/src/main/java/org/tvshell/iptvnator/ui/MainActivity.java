@@ -109,6 +109,7 @@ public class MainActivity extends ComponentActivity {
     private Bundle nativePlaybackContent;
     private NativePlaybackCheckpoints nativePlaybackCheckpoints;
     private boolean nativePlaybackDocumentCurrent;
+    private volatile boolean smartViewAuthorized;
     private Runnable pendingNativePlaybackResult;
     private final WebFileChooser fileChooser = new WebFileChooser(this);
     private HostedPairingFlow pairing;
@@ -318,6 +319,7 @@ public class MainActivity extends ComponentActivity {
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 if (serverInspection != null) serverInspection.cancel();
                 pendingNativePlaybackResult = null;
+                smartViewAuthorized = false;
                 if (nativePlaybackId != null || !nativePlaybackCheckpoints.isEmpty()) {
                     nativePlaybackDocumentCurrent = false;
                     pageReady = false;
@@ -969,9 +971,16 @@ public class MainActivity extends ComponentActivity {
             + ";window.iptvnatorAndroidScopedCheckpoints=true;window.dispatchEvent(new Event('iptvnator:android-playback-availability'))");
     }
 
+    void setSmartViewAuthorized(boolean authorized) {
+        smartViewAuthorized = authorized;
+        if (!authorized && nativePlaybackId != null) {
+            finishNative(nativePlaybackId);
+        }
+    }
+
     void playNative(String id, Object payload) {
         lastNativePlaybackRequestId = id;
-        Intent intent = prefs.nativePlayback() && resumed && pageReady && nativePlaybackId == null
+        Intent intent = smartViewAuthorized && prefs.nativePlayback() && resumed && pageReady && nativePlaybackId == null
             ? NativePlaybackRequest.toIntent(this, payload) : null;
         if (intent == null) {
             replyToNativePlayback(id, null);
@@ -994,7 +1003,9 @@ public class MainActivity extends ComponentActivity {
             + ",savedAt:" + result.getLongExtra("savedAt", 0)
             + ",started:" + result.getBooleanExtra("started", false)
             + ",ended:" + result.getBooleanExtra("ended", false)
-            + ",failed:" + result.getBooleanExtra("failed", false) + "}";
+            + ",failed:" + result.getBooleanExtra("failed", false)
+            + ",retryFreshLink:" + result.getBooleanExtra("retryFreshLink", false)
+            + ",retryRequested:" + result.getBooleanExtra("retryRequested", false) + "}";
         js("window.dispatchEvent(new CustomEvent('iptvnator:android-playback-result',{detail:{id:"
             + JSONObject.quote(id) + ",result:" + data + "}}))");
     }
@@ -1079,7 +1090,7 @@ public class MainActivity extends ComponentActivity {
      */
     void offerExternal(final String url, final String title, boolean becauseOfError) {
         if (url == null || url.isEmpty() || webView == null || isFinishing()) return;
-        if (becauseOfError && !prefs.promptExternalOnError()) return;
+        if (becauseOfError && (prefs.nativePlayback() || !prefs.promptExternalOnError())) return;
         if (externalDialog != null && externalDialog.isShowing()) return;
         long now = SystemClock.uptimeMillis();
         if (becauseOfError && url.equals(lastOfferedUrl) && now - lastOfferedAt < 5_000) return;

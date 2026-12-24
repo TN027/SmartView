@@ -6,8 +6,11 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.KeyEvent;
+import android.view.View;
 import android.view.WindowManager;
+import android.widget.Button;
 import android.widget.ImageButton;
+import android.widget.TextView;
 
 import androidx.annotation.OptIn;
 import androidx.core.view.WindowCompat;
@@ -26,7 +29,9 @@ import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
 import androidx.media3.common.util.Log;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.datasource.okhttp.OkHttpDataSource;
+import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.analytics.PlaybackStats;
@@ -57,12 +62,21 @@ public final class NativePlayerActivity extends Activity {
     private MediaSession mediaSession;
     private NativePlayerView view;
     private NativePlayerControls controls;
+    private View errorOverlay;
+    private TextView errorMessageView;
+    private Button errorRetryButton;
     private ImageButton muteButton;
     private float nativeVolume;
     private float audibleVolume;
     private PlaybackStatsListener stats;
     private HttpUrl stream;
     private volatile boolean retryNeedsFreshLink;
+    private boolean retryFreshLink;
+    private boolean retryRequested;
+    private boolean requiresFreshStreamUrl;
+    private int transientRetries;
+    private int behindLiveWindowRetries;
+    private int lastErrorMessageRes = R.string.native_playback_failed;
     private OkHttpClient httpClient;
     private boolean live;
     private NativePlaybackRequest.TemporaryEntry temporaryEntry;
@@ -84,6 +98,10 @@ public final class NativePlayerActivity extends Activity {
     private TrackSelectionParameters trackPreferences;
     private String requestId;
     private final Handler checkpointHandler = new Handler(Looper.getMainLooper());
+    private final Runnable retryRunnable = () -> {
+        if (player == null || isFinishing() || failed) return;
+        prepareStream(stream);
+    };
     private final Runnable cacheCheckpoint = new Runnable() {
         @Override
         public void run() {
@@ -108,6 +126,11 @@ public final class NativePlayerActivity extends Activity {
         }
         setContentView(R.layout.activity_native_player);
         view = findViewById(R.id.native_player);
+        errorOverlay = findViewById(R.id.native_error_overlay);
+        errorMessageView = findViewById(R.id.native_error_message);
+        errorRetryButton = findViewById(R.id.native_error_retry);
+        errorRetryButton.setOnClickListener(button -> handleRetryClicked());
+        findViewById(R.id.native_error_back).setOnClickListener(button -> finish());
         if (savedState != null) view.setPictureMode(savedState.getInt("pictureMode"));
         controls = new NativePlayerControls(this, view);
         muteButton = findViewById(R.id.native_mute);
@@ -116,6 +139,7 @@ public final class NativePlayerActivity extends Activity {
         if (audibleVolume == 0f) audibleVolume = 0.5f;
         live = getIntent().getBooleanExtra("live", false);
         hls = getIntent().getBooleanExtra("hls", false);
+        requiresFreshStreamUrl = getIntent().getBooleanExtra("requiresFreshStreamUrl", false);
         seedCaptions = getIntent().getBooleanExtra("captions", false);
         position = live ? 0 : getIntent().getLongExtra("position", 0);
         if (savedState != null) {
@@ -191,9 +215,15 @@ public final class NativePlayerActivity extends Activity {
             });
         }
         DefaultRenderersFactory renderers = new DefaultRenderersFactory(this)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .setEnableDecoderFallback(true);
+        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15_000, 30_000, 1_500, 3_000)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build();
         player = new ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(mediaSources)
+            .setLoadControl(loadControl)
             .setSeekBackIncrementMs(15_000)
             .setSeekForwardIncrementMs(30_000)
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
@@ -235,6 +265,8 @@ public final class NativePlayerActivity extends Activity {
             public void onPlaybackStateChanged(int state) {
                 if (failed) return;
                 if (state == Player.STATE_READY) {
+                    transientRetries = 0;
+                    behindLiveWindowRetries = 0;
                     applyInitialSeek();
                     canSnapshotCurrentPlayer = !preserveSavedPosition;
                     positionVerified |= canSnapshotCurrentPlayer;
@@ -249,6 +281,27 @@ public final class NativePlayerActivity extends Activity {
             @Override
             public void onPlayerError(PlaybackException error) {
                 if (!isFinishing()) {
+                    if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
+                        && live && behindLiveWindowRetries < 2) {
+                        behindLiveWindowRetries++;
+                        player.seekToDefaultPosition();
+                        player.prepare();
+                        return;
+                    }
+                    int httpStatus = httpStatusCode(error);
+                    if (httpStatus == 401 || httpStatus == 403 || httpStatus == 410) {
+                        if (requiresFreshStreamUrl) {
+                            retryFreshLink = true;
+                            retryNeedsFreshLink = true;
+                            failed = false;
+                            finish();
+                            return;
+                        }
+                        lastErrorMessageRes = R.string.native_playback_error_auth;
+                        failed = true;
+                        showError();
+                        return;
+                    }
                     if (!hls && !triedHlsFallback && isUnrecognizedFormat(error)) {
                         // A manifest may be served behind an extensionless URL or a redirect.
                         HttpUrl manifest = entry == null ? stream : entry.prepareHlsManifest();
@@ -268,13 +321,48 @@ public final class NativePlayerActivity extends Activity {
                             return;
                         }
                         retryNeedsFreshLink = true;
+                    } else if (isTransientNetworkError(error, httpStatus)) {
+                        if (entry != null) {
+                            retryFreshLink = true;
+                            retryNeedsFreshLink = true;
+                            failed = false;
+                            finish();
+                            return;
+                        }
+                        if (transientRetries < 2) {
+                            long backoffMs = transientRetries == 0 ? 1_000L : 2_500L;
+                            transientRetries++;
+                            checkpointHandler.removeCallbacks(retryRunnable);
+                            checkpointHandler.postDelayed(retryRunnable, backoffMs);
+                            return;
+                        }
+                        if (requiresFreshStreamUrl) {
+                            retryFreshLink = true;
+                            retryNeedsFreshLink = true;
+                            failed = false;
+                            finish();
+                            return;
+                        }
+                        lastErrorMessageRes = R.string.native_playback_error_network;
+                        failed = true;
+                        showError();
+                        return;
                     }
                 }
-                failed = true;
                 if (retryNeedsFreshLink) {
+                    if (requiresFreshStreamUrl) {
+                        retryFreshLink = true;
+                        failed = false;
+                    } else {
+                        failed = true;
+                    }
                     finish();
                     return;
                 }
+                lastErrorMessageRes = isUnrecognizedFormat(error) || isManifestParseFailure(error)
+                    ? R.string.native_playback_error_format
+                    : R.string.native_playback_failed;
+                failed = true;
                 showError();
             }
         });
@@ -430,10 +518,53 @@ public final class NativePlayerActivity extends Activity {
             ? R.string.native_playback_unmute : R.string.native_playback_mute));
     }
 
+    private static int httpStatusCode(PlaybackException error) {
+        Throwable cause = error;
+        for (int depth = 0; cause != null && depth < 6; depth++) {
+            if (cause instanceof HttpDataSource.InvalidResponseCodeException) {
+                return ((HttpDataSource.InvalidResponseCodeException) cause).responseCode;
+            }
+            cause = cause.getCause();
+        }
+        return -1;
+    }
+
+    private static boolean isTransientNetworkError(PlaybackException error, int httpStatus) {
+        if (httpStatus == 408 || httpStatus == 429 || httpStatus == 502 || httpStatus == 503 || httpStatus == 504) {
+            return true;
+        }
+        return error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
+            || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+            || error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED;
+    }
+
+    private void handleRetryClicked() {
+        if (requiresFreshStreamUrl || player == null || stream == null) {
+            retryRequested = true;
+            failed = false;
+            finish();
+            return;
+        }
+        failed = false;
+        transientRetries = 0;
+        behindLiveWindowRetries = 0;
+        errorOverlay.setVisibility(View.GONE);
+        view.setCustomErrorMessage(null);
+        view.setUseController(true);
+        controls.clearError();
+        if (mediaSession == null) openMediaSession();
+        prepareStream(stream);
+        view.requestFocus();
+    }
+
     private void showError() {
-        view.setCustomErrorMessage(getString(R.string.native_playback_failed));
+        checkpointHandler.removeCallbacks(retryRunnable);
+        view.setCustomErrorMessage(null);
         view.setUseController(false);
         controls.showError();
+        errorMessageView.setText(getString(lastErrorMessageRes));
+        errorOverlay.setVisibility(View.VISIBLE);
+        errorRetryButton.requestFocus();
         releaseMediaSession();
     }
 
@@ -453,6 +584,7 @@ public final class NativePlayerActivity extends Activity {
     @Override
     protected void onPause() {
         checkpointHandler.removeCallbacks(cacheCheckpoint);
+        checkpointHandler.removeCallbacks(retryRunnable);
         releaseMediaSession();
         if (player != null) {
             autoplay = player.getPlayWhenReady();
@@ -576,7 +708,9 @@ public final class NativePlayerActivity extends Activity {
             .putExtra("position", savePosition ? position : 0)
             .putExtra("duration", savePosition ? duration : 0)
             .putExtra("played", playedMs()).putExtra("started", started)
-            .putExtra("ended", completed || (live && ended)).putExtra("failed", failed);
+            .putExtra("ended", completed || (live && ended)).putExtra("failed", failed)
+            .putExtra("retryFreshLink", retryFreshLink)
+            .putExtra("retryRequested", retryRequested);
     }
 
     private long playedMs() {

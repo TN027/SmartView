@@ -108,7 +108,42 @@ export class StalkerCatalogDetailComponent implements OnDestroy {
             (this.catalog.selectedItem() as StalkerSelectedVodItem | null) ??
             null
     );
+    private consumedFreshInlinePlayback: ResolvedPortalPlayback | null = null;
+    private inlinePlaybackResolvedAtMs = 0;
     readonly inlinePlayback = signal<ResolvedPortalPlayback | null>(null);
+    readonly resolveFreshVodPlayback = {
+        available: () =>
+            this.vodDetailsItem() !== null &&
+            this.inlinePlayback() !== null &&
+            !this.playbackStartPending(),
+        resolve: () => this.renewInlineVodPlayback(),
+        selectionRevision: () => this.playbackRequestId,
+    };
+    private async renewInlineVodPlayback(): Promise<ResolvedPortalPlayback | null> {
+        const item = this.vodDetailsItem();
+        const current = this.inlinePlayback();
+        if (!item || item.type !== 'stalker' || !current) return null;
+        if (
+            this.consumedFreshInlinePlayback !== current &&
+            Date.now() - this.inlinePlaybackResolvedAtMs < 4_000
+        ) {
+            this.consumedFreshInlinePlayback = current;
+            return current;
+        }
+        this.consumedFreshInlinePlayback = current;
+        const requestId = this.playbackRequestId;
+        const ownerKey = this.currentPlaybackOwnerKey;
+        const playback = await this.catalog.resolveVodPlayback(
+            item.cmd,
+            current.title || item.data.info?.name,
+            current.thumbnail ?? item.data.info?.movie_image,
+            current.startTime
+        );
+        return this.playbackRequestId === requestId &&
+            this.currentPlaybackOwnerKey === ownerKey
+            ? playback
+            : null;
+    }
     readonly providerOnly = input(false);
     private readonly similar = inject(StalkerDetailSimilar);
     private readonly miniPlayer = inject(MiniPlayerService);
@@ -236,6 +271,13 @@ export class StalkerCatalogDetailComponent implements OnDestroy {
             play: (item, position) => this.onVodPlay(item, position),
         });
 
+        effect(() => {
+            const playback = this.inlinePlayback();
+            if (playback) {
+                this.consumedFreshInlinePlayback = null;
+                this.inlinePlaybackResolvedAtMs = Date.now();
+            }
+        });
         effect(() => {
             const ownerKey = this.playbackOwnerKey();
             if (ownerKey === this.currentPlaybackOwnerKey) return;

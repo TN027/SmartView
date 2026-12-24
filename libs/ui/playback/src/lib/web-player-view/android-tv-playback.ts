@@ -46,6 +46,18 @@ export class AndroidTvPlayback {
         : null;
     private readonly session = signal<AndroidPlaybackSession | null>(null);
     private readonly webRetry = new AndroidWebPlaybackRetry();
+    private autoRetryTimer: ReturnType<typeof setTimeout> | null = null;
+    private autoRetryOwner: string | null = null;
+    private autoRetryCount = 0;
+    private lastLaunch: {
+        owner: string;
+        playback: ResolvedPortalPlayback;
+        live: boolean;
+        startTime: number;
+        captions: boolean;
+        surface: HTMLElement;
+        fromRecovery: boolean;
+    } | null = null;
     private readonly profile = new AndroidPlaybackProfile(
         this.window,
         inject(DestroyRef),
@@ -135,7 +147,8 @@ export class AndroidTvPlayback {
                 onStarted: this.onStarted,
                 onPosition: this.onPosition,
                 onEnded: this.onEnded,
-            }
+            },
+            (session, retry) => this.handleRetryResult(session, retry)
         );
         window.addEventListener(
             'iptvnator:android-playback-availability',
@@ -143,6 +156,7 @@ export class AndroidTvPlayback {
         );
         window.addEventListener('iptvnator:android-playback-result', result);
         inject(DestroyRef).onDestroy(() => {
+            this.clearAutoRetry();
             this.releaseSession();
 
             window.removeEventListener(
@@ -167,7 +181,6 @@ export class AndroidTvPlayback {
     needsFreshLink(playback: ResolvedPortalPlayback): boolean {
         return (
             this.isShell &&
-            playback.isLive === true &&
             playback.requiresFreshStreamUrl === true &&
             !!this.freshLive?.resolver()
         );
@@ -202,6 +215,21 @@ export class AndroidTvPlayback {
         const bridge = window?.TvShell;
         if (!window || !bridge || !this.canOpen(playback) || this.pending())
             return;
+        const ownerKey = this.currentOwner();
+        if (this.autoRetryOwner !== ownerKey) {
+            this.clearAutoRetry();
+            this.autoRetryOwner = ownerKey;
+            this.autoRetryCount = 0;
+        }
+        this.lastLaunch = {
+            owner: ownerKey,
+            playback,
+            live,
+            startTime: live ? 0 : Math.max(0, startTime),
+            captions,
+            surface,
+            fromRecovery,
+        };
         const resolver = this.needsFreshLink(playback)
             ? this.freshLive?.resolver()
             : null;
@@ -219,7 +247,8 @@ export class AndroidTvPlayback {
                     ? await this.resolveFresh(
                           id,
                           resolver,
-                          isAndroidNativePlayable
+                          isAndroidNativePlayable,
+                          live
                       )
                     : playback;
                 if (!current || !this.isCurrent(id) || !this.enabled()) return;
@@ -273,7 +302,10 @@ export class AndroidTvPlayback {
             return true;
         }
         const revision = resolver.selectionRevision?.();
-        const { id } = this.begin(surface, true, false, 'web');
+        const currentLive = this.lastLaunch?.owner === this.currentOwner()
+            ? this.lastLaunch.live
+            : true;
+        const { id } = this.begin(surface, currentLive, false, 'web');
         if (previous?.pending && previous.refresh !== 'web')
             stopAndroidNativePlayback(this.window, previous.id);
         afterNextRender(
@@ -283,6 +315,7 @@ export class AndroidTvPlayback {
                     id,
                     resolver,
                     (link) => Boolean(parsePlaybackHttpUrl(link)),
+                    currentLive,
                     prepare
                 );
                 const attempt = this.ownedSession();
@@ -333,6 +366,7 @@ export class AndroidTvPlayback {
         id: string,
         resolver: FreshLivePlaybackResolver,
         playable: (playback: ResolvedPortalPlayback) => boolean,
+        expectedLive: boolean,
         prepare?: () => Promise<void>
     ): Promise<ResolvedPortalPlayback | null> {
         let linkFailed = false;
@@ -343,7 +377,11 @@ export class AndroidTvPlayback {
                     ? await resolver.resolve()
                     : null;
             if (this.isCurrent(id) && this.freshLive?.resolver() === resolver) {
-                if (playback?.isLive === true && playable(playback))
+                if (
+                    playback &&
+                    Boolean(playback.isLive) === expectedLive &&
+                    playable(playback)
+                )
                     return playback;
                 linkFailed = playback !== null;
             }
@@ -402,8 +440,85 @@ export class AndroidTvPlayback {
         }
     }
 
+    private handleRetryResult(
+        session: AndroidPlaybackSession,
+        retry: {
+            readonly positionMs: number;
+            readonly freshLink: boolean;
+            readonly userInitiated: boolean;
+        }
+    ): boolean {
+        const launch = this.lastLaunch;
+        if (
+            !launch ||
+            launch.owner !== session.owner ||
+            !this.enabled() ||
+            this.parentalLock?.enabled()
+        ) {
+            return false;
+        }
+        const resolverAvailable =
+            this.freshLive?.resolver()?.available() === true &&
+            launch.playback.requiresFreshStreamUrl === true;
+        if (retry.freshLink && !resolverAvailable && !retry.userInitiated) {
+            return false;
+        }
+        if (retry.userInitiated) {
+            this.autoRetryCount = 0;
+        } else if (this.autoRetryCount >= 2) {
+            return false;
+        }
+        const delayMs = retry.userInitiated
+            ? 0
+            : this.autoRetryCount === 0
+              ? 1_000
+              : 2_500;
+        if (!retry.userInitiated) {
+            this.autoRetryCount += 1;
+        }
+        const nextStartTime =
+            !launch.live && retry.positionMs > 0
+                ? retry.positionMs / 1000
+                : launch.startTime;
+        this.clearAutoRetry();
+        this.session.set({ ...session, pending: false, failed: false });
+        const relaunch = () => {
+            this.autoRetryTimer = null;
+            if (
+                this.currentOwner() !== launch.owner ||
+                !this.enabled() ||
+                this.parentalLock?.enabled() ||
+                this.pending()
+            ) {
+                return;
+            }
+            this.open(
+                launch.playback,
+                launch.live,
+                nextStartTime,
+                launch.captions,
+                launch.surface,
+                launch.fromRecovery
+            );
+        };
+        if (delayMs === 0) {
+            relaunch();
+        } else {
+            this.autoRetryTimer = setTimeout(relaunch, delayMs);
+        }
+        return true;
+    }
+
+    private clearAutoRetry(): void {
+        if (this.autoRetryTimer !== null) {
+            clearTimeout(this.autoRetryTimer);
+            this.autoRetryTimer = null;
+        }
+    }
+
     private releaseSession(): void {
         const session = this.session();
+        this.clearAutoRetry();
         this.webRetry.clear();
         this.session.set(null);
         this.profile.stop(session);

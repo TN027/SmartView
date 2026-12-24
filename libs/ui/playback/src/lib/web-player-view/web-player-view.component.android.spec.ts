@@ -1504,4 +1504,35 @@ describe('Android TV playback handoff and recovery', () => {
             .filter(([command]) => command === 'playNative');
         expect(finalRequests).toHaveLength(2);
     });
+
+    it('opens eligible live channels, movies, and series directly in Media3 without mounting a web player', () => {
+        postMessage.mockClear();
+        const movie = {
+            streamUrl: 'https://media.example.test/direct-movie.m3u8',
+            title: 'Direct native movie',
+            isLive: false,
+            contentInfo: {
+                playlistId: 'synthetic-source',
+                contentType: 'vod' as const,
+                contentXtreamId: 88,
+            },
+        };
+        fixture.componentRef.setInput('playbackSessionKey', 'direct-native-movie');
+        fixture.componentRef.setInput('playback', movie);
+        fixture.componentRef.setInput('streamUrl', movie.streamUrl);
+        fixture.componentRef.setInput('startTime', 12);
+        fixture.detectChanges();
+
+        expect(fixture.componentInstance.renderedApplications()).toHaveLength(0);
+        const requests = postMessage.mock.calls
+            .map(([message]) => JSON.parse(message))
+            .filter(([command]) => command === 'playNative');
+        expect(requests).toHaveLength(1);
+        expect(requests[0][2]).toMatchObject({
+            url: movie.streamUrl,
+            hls: true,
+            live: false,
+            startTime: 12,
+        });
+    });
 });

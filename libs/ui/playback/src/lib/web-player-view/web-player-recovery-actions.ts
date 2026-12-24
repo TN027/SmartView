@@ -1,4 +1,4 @@
-import { computed, linkedSignal, type Signal } from '@angular/core';
+import { computed, linkedSignal, signal, type Signal } from '@angular/core';
 import type {
     InlinePlaybackPlayer,
     PlaybackDiagnostic,
@@ -27,6 +27,10 @@ const AUTO_NATIVE_EPISODE_CODES: ReadonlySet<string> = new Set([
 
 export class WebPlayerRecoveryActions {
     private autoOpenedNativeKey: string | null = null;
+    private readonly webOptIn = linkedSignal<string, boolean>({
+        source: () => this.options.sessionKey(),
+        computation: () => false,
+    });
     private readonly renewedPlayback =
         linkedSignal<ResolvedPortalPlayback | null>(() => {
             this.options.formats.playback();
@@ -36,6 +40,12 @@ export class WebPlayerRecoveryActions {
     readonly webPlayback = computed(
         () => this.renewedPlayback() ?? this.options.formats.playback()
     );
+    readonly nativeFirstSuppressed = computed(() => {
+        const android = this.options.android();
+        if (!android.isShell || !android.isEnabled() || this.webOptIn())
+            return false;
+        return android.canOpen(this.options.currentPlayback());
+    });
     readonly androidLinkStatus = computed(() => {
         const android = this.options.android();
         if (android.refreshingLink()) return 'LOADING';
@@ -66,6 +76,37 @@ export class WebPlayerRecoveryActions {
             captions?: () => boolean;
         }
     ) {}
+
+    readonly autoOpenNativeFirst = (
+        sessionKey: string,
+        playback: ResolvedPortalPlayback
+    ): void => {
+        const android = this.options.android();
+        if (
+            !sessionKey ||
+            !android.isShell ||
+            !android.isEnabled() ||
+            this.webOptIn() ||
+            this.autoOpenedNativeKey === sessionKey ||
+            android.suspended() ||
+            android.pending() ||
+            android.failed() ||
+            android.unavailable() ||
+            !android.canOpen(playback)
+        ) {
+            return;
+        }
+        const isLive = playback.isLive === true;
+        this.autoOpenedNativeKey = sessionKey;
+        android.open(
+            playback,
+            isLive,
+            isLive ? 0 : (this.options.startTime?.() ?? 0),
+            this.options.captions?.() ?? false,
+            this.options.surface,
+            false
+        );
+    };
 
     readonly autoOpenNativeEpisode = (issue: PlaybackDiagnostic): void => {
         const android = this.options.android();
@@ -137,6 +178,7 @@ export class WebPlayerRecoveryActions {
     };
 
     readonly returnToWeb = (): void => {
+        this.webOptIn.set(true);
         if (!this.refreshWebLink()) this.options.android().returnToWeb();
     };
 

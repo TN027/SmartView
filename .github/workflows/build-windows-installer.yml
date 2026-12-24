@@ -5,20 +5,9 @@ name: Build SmartView Windows Installer
 # it as a downloadable workflow artifact.
 
 on:
+  # Android APK builds are targeted exclusively right now; trigger Windows
+  # installer builds manually via workflow_dispatch when needed.
   workflow_dispatch:
-  push:
-    branches: [main, master, smartview-development]
-    paths:
-      - "apps/electron-backend/**"
-      - "apps/web/**"
-      - "apps/remote-control-web/**"
-      - "apps/web-backend/**"
-      - "libs/**"
-      - "tools/packaging/**"
-      - "electron-builder.json"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - ".github/workflows/build-windows-installer.yml"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.run_id }}

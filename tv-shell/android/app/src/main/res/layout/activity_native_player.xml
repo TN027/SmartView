@@ -74,4 +74,61 @@
             android:contentDescription="@string/native_playback_mute"
             android:tint="@android:color/white" />
     </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/native_error_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#E6000000"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="32dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/native_error_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/native_playback_error_title"
+            android:textColor="@android:color/white"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/native_error_message"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center"
+            android:maxWidth="460dp"
+            android:text="@string/native_playback_failed"
+            android:textColor="#D0D0D8"
+            android:textSize="16sp" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/native_error_retry"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="16dp"
+                android:minHeight="48dp"
+                android:minWidth="120dp"
+                android:nextFocusRight="@+id/native_error_back"
+                android:text="@string/native_playback_retry" />
+
+            <Button
+                android:id="@+id/native_error_back"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:minWidth="120dp"
+                android:nextFocusLeft="@+id/native_error_retry"
+                android:text="@string/native_playback_back_short" />
+        </LinearLayout>
+    </LinearLayout>
 </FrameLayout>

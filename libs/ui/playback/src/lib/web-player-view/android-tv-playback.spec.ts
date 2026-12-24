@@ -626,7 +626,7 @@ it('opens a non-live Stalker-style HLS episode in Media3 with provider headers',
             url: episode.streamUrl,
             hls: true,
             live: false,
-            requiresFreshStreamUrl: false,
+            requiresFreshStreamUrl: true,
             startTime: 42,
             headers: {
                 Cookie: 'mac=00:1A:79:00:00:01',
@@ -747,5 +747,163 @@ it('handles malformed percent-encoding in stream paths without crashing Media3 h
         expect(request.url).toBe(stream.streamUrl);
     } finally {
         clear();
+    }
+});
+
+it('relaunches Media3 with preserved position when the native player requests a retry', () => {
+    const { clear, fixture, playback, postMessage, surface } = setup();
+    try {
+        const stream = {
+            streamUrl: 'https://media.example.test/synthetic-movie.mp4',
+            title: 'Synthetic movie',
+            isLive: false,
+            contentInfo: {
+                playlistId: 'synthetic-playlist',
+                contentXtreamId: 42,
+                contentType: 'vod' as const,
+            },
+        };
+        playback.open(stream, false, 10, false, surface);
+        fixture.detectChanges();
+        const firstId = JSON.parse(postMessage.mock.lastCall?.[0] as string)[1];
+        postMessage.mockClear();
+
+        window.dispatchEvent(
+            new CustomEvent('iptvnator:android-playback-result', {
+                detail: {
+                    id: firstId,
+                    result: {
+                        positionMs: 37_000,
+                        durationMs: 120_000,
+                        playedMs: 5_000,
+                        started: true,
+                        retryRequested: true,
+                    },
+                },
+            })
+        );
+        fixture.detectChanges();
+
+        const [command, secondId, request] = JSON.parse(
+            postMessage.mock.lastCall?.[0] as string
+        );
+        expect(command).toBe('playNative');
+        expect(secondId).not.toBe(firstId);
+        expect(request.startTime).toBe(37);
+        expect(request.url).toBe(stream.streamUrl);
+    } finally {
+        clear();
+    }
+});
+
+it('bounds automatic fresh-link retries to prevent infinite loops', async () => {
+    vi.useFakeTimers();
+    const resolveFresh = vi.fn(async () => ({
+        streamUrl: 'https://media.example.test/fresh-ep.m3u8',
+        title: 'Fresh episode',
+        isLive: false,
+        requiresFreshStreamUrl: true,
+        contentInfo: {
+            playlistId: 'synthetic-playlist',
+            contentXtreamId: 7,
+            contentType: 'episode' as const,
+        },
+    }));
+    const postMessage = vi.fn();
+    TestBed.configureTestingModule({
+        providers: [
+            {
+                provide: ParentalLockService,
+                useValue: { enabled: signal(false) },
+            },
+        ],
+    });
+    const tvWindow = Object.assign(window, {
+        TvShell: { postMessage },
+        iptvnatorAndroidPlaybackEnabled: true,
+        iptvnatorAndroidScopedCheckpoints: true,
+    });
+    const token = signal(Symbol());
+    const fixture = TestBed.createComponent(RenderHost);
+    const playback = TestBed.runInInjectionContext(
+        () =>
+            new AndroidTvPlayback(
+                () => 'synthetic-retry-session',
+                token,
+                signal(1),
+                vi.fn(),
+                vi.fn(),
+                vi.fn(),
+                vi.fn(),
+                undefined,
+                {
+                    resolver: () => ({
+                        available: () => true,
+                        resolve: resolveFresh,
+                    }),
+                    returnToWeb: vi.fn(),
+                }
+            )
+    );
+    const surface = document.createElement('div');
+    try {
+        playback.open(
+            {
+                streamUrl: 'https://media.example.test/stale-ep.m3u8',
+                title: 'Stale episode',
+                isLive: false,
+                requiresFreshStreamUrl: true,
+                contentInfo: {
+                    playlistId: 'synthetic-playlist',
+                    contentXtreamId: 7,
+                    contentType: 'episode',
+                },
+            },
+            false,
+            12,
+            false,
+            surface
+        );
+        fixture.detectChanges();
+        await vi.advanceTimersByTimeAsync(10);
+        const ids: string[] = [];
+        const triggerFreshRetry = () => {
+            const id = JSON.parse(postMessage.mock.lastCall?.[0] as string)[1];
+            ids.push(id);
+            window.dispatchEvent(
+                new CustomEvent('iptvnator:android-playback-result', {
+                    detail: {
+                        id,
+                        result: {
+                            positionMs: 25_000,
+                            durationMs: 120_000,
+                            playedMs: 1_000,
+                            started: true,
+                            failed: false,
+                            retryFreshLink: true,
+                        },
+                    },
+                })
+            );
+        };
+        // Retry 1 (1s backoff)
+        triggerFreshRetry();
+        await vi.advanceTimersByTimeAsync(1_100);
+        fixture.detectChanges();
+        await vi.advanceTimersByTimeAsync(10);
+        // Retry 2 (2.5s backoff)
+        triggerFreshRetry();
+        await vi.advanceTimersByTimeAsync(2_600);
+        fixture.detectChanges();
+        await vi.advanceTimersByTimeAsync(10);
+        // Third retry request must stop and surface failure instead of looping forever.
+        triggerFreshRetry();
+        expect(resolveFresh).toHaveBeenCalledTimes(3);
+        expect(playback.failed()).toBe(true);
+    } finally {
+        vi.useRealTimers();
+        Reflect.deleteProperty(tvWindow, 'TvShell');
+        Reflect.deleteProperty(tvWindow, 'iptvnatorAndroidPlaybackEnabled');
+        Reflect.deleteProperty(tvWindow, 'iptvnatorAndroidScopedCheckpoints');
     }
 });

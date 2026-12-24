@@ -303,7 +303,7 @@ try {
     await expect(summary).toBeFocused();
     await openMedia3();
     await waitNative();
-    await expect.poll(() => dumpLayout().includes('The built-in player could not play this stream')).toBe(true);
+    await expect.poll(() => dumpLayout().includes('Unable to play stream')).toBe(true);
     const failedStreamRequests = seen.failedStreamRequests;
     adb('shell', 'input', 'keyevent', 'KEYCODE_MEDIA_PLAY');
     await delay(1000);
@@ -626,7 +626,7 @@ try {
         }, origin + path);
         await waitNative();
         if (failed) {
-            await expect.poll(() => dumpLayout().includes('The built-in player could not play this stream')).toBe(true);
+            await expect.poll(() => dumpLayout().includes('Unable to play stream')).toBe(true);
             const errorBack = dumpLayout().match(/<node [^>]*resource-id="org\.tvshell\.iptvnator:id\/native_back"[^>]*>/)?.[0];
             assert.ok(errorBack, 'Touch Back stays visible after a playback error.');
             tapNode(errorBack);

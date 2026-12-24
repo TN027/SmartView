@@ -325,6 +325,32 @@ describe('StalkerSessionService identity-tagged token cache', () => {
         // Leaving the dead token cached would hand it to the next caller.
         expect(service.getCachedToken('portal-1')).toBeNull();
     });
+
+    it('never re-presents a retired persisted token during the auth-failure retry handshake', async () => {
+        const persisted = {
+            ...playlistA,
+            stalkerToken: 'STALE-PERSISTED',
+            stalkerSessionIdentity: stalkerSessionFingerprint(playlistA),
+            stalkerWatchdogTimeout: 120,
+            stalkerTimeslot: 0,
+        } as Playlist;
+        service.setCachedToken('portal-1', 'STALE-PERSISTED', persisted);
+        sendIpcEvent
+            .mockRejectedValueOnce(new Error('HTTP Error 401: Unauthorized'))
+            .mockResolvedValueOnce({ js: { token: 'BRAND-NEW', random: 'r' } })
+            .mockResolvedValueOnce({ js: { watchdog_timeout: 120 } })
+            .mockResolvedValueOnce({ js: { cmd: 'https://stream.example/ok.m3u8' } });
+
+        await service.makeAuthenticatedRequest(persisted, {
+            action: 'create_link',
+        });
+
+        const handshakeCall = sendIpcEvent.mock.calls.find(
+            ([, payload]) => payload?.params?.action === 'handshake'
+        );
+        expect(handshakeCall?.[1]?.params?.token).toBe('');
+        expect(service.getCachedToken('portal-1')).toBe('BRAND-NEW');
+    });
 });
 
 describe('StalkerSessionService.refreshActiveWatchdogPlaylist', () => {

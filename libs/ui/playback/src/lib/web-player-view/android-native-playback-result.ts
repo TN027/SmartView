@@ -43,6 +43,8 @@ type AndroidPlaybackResult = {
     readonly started?: boolean;
     readonly ended?: boolean;
     readonly failed?: boolean;
+    readonly retryFreshLink?: boolean;
+    readonly retryRequested?: boolean;
 };
 
 function readAndroidPlaybackResult(
@@ -131,7 +133,15 @@ export function createAndroidPlaybackResultListener(
     current: () => AndroidPlaybackSession | null,
     update: (session: AndroidPlaybackSession) => void,
     unavailable: () => void,
-    events: AndroidPlaybackEvents
+    events: AndroidPlaybackEvents,
+    onRetry?: (
+        session: AndroidPlaybackSession,
+        data: {
+            readonly positionMs: number;
+            readonly freshLink: boolean;
+            readonly userInitiated: boolean;
+        }
+    ) => boolean
 ): (event: Event) => void {
     return (event) => {
         const session = current();
@@ -141,6 +151,23 @@ export function createAndroidPlaybackResultListener(
         if (!data) {
             unavailable();
             return;
+        }
+        const wantsRetry =
+            data.retryFreshLink === true || data.retryRequested === true;
+        if (wantsRetry && onRetry) {
+            const validPosition = hasValidAndroidPosition(data)
+                ? data.positionMs
+                : 0;
+            if (validPosition > 0 && !session.live) {
+                const position = androidPositionUpdate(data);
+                events.onPosition(position, position.currentTime);
+            }
+            const handled = onRetry(session, {
+                positionMs: validPosition,
+                freshLink: data.retryFreshLink === true,
+                userInitiated: data.retryRequested === true,
+            });
+            if (handled) return;
         }
         update({ ...session, pending: false, failed: data.failed });
         emitAndroidPlaybackUpdates(data, session, {

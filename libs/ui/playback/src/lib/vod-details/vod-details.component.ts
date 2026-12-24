@@ -67,6 +67,7 @@ import {
 } from './vod-details-navigation.util';
 import type { PlaybackFallbackRequest } from '@iptvnator/playback/util';
 import { PortalInlinePlayerComponent } from '../portal-inline-player/portal-inline-player.component';
+import type { FreshLivePlaybackResolver } from '../web-player-view/android-native-playback-request';
 import { createVodLocalDownloadState } from './vod-download-state.util';
 import { createVodSimilarInPortals } from './vod-similar-in-portals.state';
 
@@ -133,6 +134,9 @@ export class VodDetailsComponent {
 
     /** Inline playback payload for embedded players (managed by parent) */
     readonly inlinePlayback = input<ResolvedPortalPlayback | null>(null);
+    readonly resolveFreshPlayback = input<FreshLivePlaybackResolver | null>(
+        null
+    );
 
     /** Active external playback session for launch state */
     readonly externalPlayback = input<ExternalPlayerSession | null>(null);

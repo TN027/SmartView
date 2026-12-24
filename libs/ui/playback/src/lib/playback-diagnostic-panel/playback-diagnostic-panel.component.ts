@@ -123,13 +123,13 @@ export class PlaybackDiagnosticPanelComponent {
                 code === 'browser-access-error' ||
                 code === 'unknown-playback-error' ||
                 recovery.bothFailed);
-        if (external && recovery.bothFailed) return ['external', retry];
+        if (external && recovery.bothFailed) return [retry, 'external'];
         if (recovery.builtIn && formatFailure) {
             return external
-                ? ['builtIn', 'external', retry]
+                ? ['builtIn', retry, 'external']
                 : ['builtIn', retry];
         }
-        if (external && formatFailure) return ['external', retry];
+        if (external && formatFailure) return [retry, 'external'];
         if (recovery.builtIn) {
             return external
                 ? [retry, 'builtIn', 'external']

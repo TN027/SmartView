@@ -48,6 +48,7 @@ export class StalkerTokenCache {
         string,
         Map<string, StalkerSharedSession>
     >();
+    private readonly retiredTokens = new Map<string, Set<string>>();
     private readonly pending = new Map<string, StalkerPendingAuth>();
     private readonly playlists = new Map<
         string,
@@ -101,16 +102,48 @@ export class StalkerTokenCache {
         return this.tokens.get(portalKey)?.get(fingerprint) ?? null;
     }
 
+    private retiredKey(portalKey: string, fingerprint: string): string {
+        return JSON.stringify([portalKey, fingerprint]);
+    }
+
+    isRetired(
+        portalKey: string,
+        fingerprint: string,
+        token: string | undefined
+    ): boolean {
+        if (!token) return false;
+        return (
+            this.retiredTokens
+                .get(this.retiredKey(portalKey, fingerprint))
+                ?.has(token) ?? false
+        );
+    }
+
+    clearRetired(portalKey: string, fingerprint: string): void {
+        this.retiredTokens.delete(this.retiredKey(portalKey, fingerprint));
+    }
+
     /**
      * Clears the cached token only while it is still the one that just
-     * failed. A request dispatched with the previous token can see its
-     * authorization failure arrive after a profile refresh has already
-     * cached a fresh token — deleting blindly would kill that fresh token
-     * and trigger a cascade of competing handshakes on strict portals.
+     * failed, and remembers it as retired so a retry never re-presents the
+     * same dead token loaded back from persistent storage.
      */
     retireFailed(playlist: PlaylistMeta, failedToken: string | null): void {
         const portalKey = stalkerPortalKey(playlist);
         const fingerprint = runtimeSessionFingerprint(playlist);
+        if (failedToken) {
+            const key = this.retiredKey(portalKey, fingerprint);
+            let retired = this.retiredTokens.get(key);
+            if (!retired) {
+                retired = new Set();
+                this.retiredTokens.set(key, retired);
+            }
+            if (retired.size >= 16) {
+                const oldest = retired.values().next().value;
+                if (oldest !== undefined) retired.delete(oldest);
+            }
+            retired.add(failedToken);
+        }
         if (
             failedToken &&
             this.get(portalKey, fingerprint)?.token === failedToken

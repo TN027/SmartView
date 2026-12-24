@@ -850,7 +850,69 @@ export class StalkerSeriesViewComponent implements OnDestroy {
             identity,
         });
     });
+    private consumedFreshInlinePlayback: ResolvedPortalPlayback | null = null;
+    private inlinePlaybackResolvedAtMs = 0;
     readonly playbackSessionKey = signal('');
+    readonly resolveFreshEpisodePlayback = {
+        available: () =>
+            this.inlineEpisodeState() !== null &&
+            this.inlinePlayback() !== null &&
+            !this.startPending(),
+        resolve: () => this.renewInlineEpisodePlayback(),
+        selectionRevision: () => this.seriesPlaybackRequestGeneration,
+    };
+    private async renewInlineEpisodePlayback(): Promise<ResolvedPortalPlayback | null> {
+        const episodeState = this.inlineEpisodeState();
+        const item = this.displayItem();
+        const current = this.inlinePlayback();
+        if (!episodeState || !item || !current) return null;
+        if (
+            this.consumedFreshInlinePlayback !== current &&
+            Date.now() - this.inlinePlaybackResolvedAtMs < 4_000
+        ) {
+            this.consumedFreshInlinePlayback = current;
+            return current;
+        }
+        this.consumedFreshInlinePlayback = current;
+        const generation = this.seriesPlaybackRequestGeneration;
+        const sessionKey = this.playbackSessionKey();
+        const isCurrent = () =>
+            this.seriesPlaybackRequestGeneration === generation &&
+            this.playbackSessionKey() === sessionKey;
+        const episode = episodeState.episode as StalkerMappedEpisode;
+        let cmd = episode.originalCmd;
+        if (episode.custom_sid === 'vod-series') {
+            cmd = await this.episodeResolver.resolveCommand(
+                this.stalkerStore.currentPlaylist(),
+                episode
+            );
+            if (!isCurrent()) return null;
+        }
+        const episodeNum = episodeState.episodeNumber;
+        const episodeId = Number(episode.id);
+        const playback = await this.stalkerStore.resolveVodPlayback(
+            cmd,
+            current.title,
+            current.thumbnail ?? item.info.movie_image,
+            episodeNum,
+            episodeId,
+            current.startTime
+        );
+        if (!isCurrent()) return null;
+        return playback.contentInfo?.contentType === 'episode'
+            ? {
+                  ...playback,
+                  contentInfo: {
+                      ...playback.contentInfo,
+                      ...(episode.activityIdentity
+                          ? { activityIdentity: episode.activityIdentity }
+                          : {}),
+                      seasonNumber: episodeState.seasonNumber,
+                      episodeNumber: episodeState.episodeNumber,
+                  },
+              }
+            : playback;
+    }
     readonly inlineEpisodeMetadata = computed(() =>
         getSeriesEpisodeMetadata(this.inlineEpisodeState())
     );
@@ -1530,6 +1592,8 @@ export class StalkerSeriesViewComponent implements OnDestroy {
         playback: ResolvedPortalPlayback,
         identity: StalkerEpisodePlaybackSessionIdentity
     ): void {
+        this.consumedFreshInlinePlayback = null;
+        this.inlinePlaybackResolvedAtMs = Date.now();
         this.playbackSessionKey.set(identity.sessionKey);
         this.inlinePlaybackEpisodeIdentity.set(
             toStalkerEpisodePlaybackStructuralIdentity(identity)

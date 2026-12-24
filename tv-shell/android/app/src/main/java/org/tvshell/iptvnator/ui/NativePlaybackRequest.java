@@ -20,6 +20,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import okhttp3.Call;
@@ -37,8 +38,14 @@ import okhttp3.ResponseBody;
 
 final class NativePlaybackRequest {
     private static final List<String> PROVIDER_HEADERS = Arrays.asList(
-        "accept", "authorization", "cookie", "origin", "referer", "sn", "user-agent", "x-user-agent");
+        "accept", "authorization", "cookie", "icy-metadata", "origin", "referer", "sn", "user-agent", "x-user-agent");
     private static final OkHttpClient HTTP = new OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .followRedirects(true)
+        .followSslRedirects(true)
         .addInterceptor(chain -> {
             Response response = chain.proceed(chain.request());
             if (response.isSuccessful() || response.body() == null) return response;

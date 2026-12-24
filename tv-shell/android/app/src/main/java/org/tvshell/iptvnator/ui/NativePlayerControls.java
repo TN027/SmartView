@@ -137,7 +137,7 @@ final class NativePlayerControls {
     }
 
     boolean handleKeyEvent(KeyEvent event) {
-        if (event.getAction() != KeyEvent.ACTION_DOWN || dialog != null) return false;
+        if (failed || event.getAction() != KeyEvent.ACTION_DOWN || dialog != null) return false;
         if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP && !bar.hasFocus()) {
             playerView.showController();
             (audio.isEnabled() ? audio : activity.findViewById(R.id.native_back)).requestFocus();
@@ -160,5 +160,13 @@ final class NativePlayerControls {
         quality.setEnabled(false);
         picture.setEnabled(false);
         activity.findViewById(R.id.native_mute).setEnabled(false);
+    }
+
+    void clearError() {
+        failed = false;
+        picture.setEnabled(true);
+        activity.findViewById(R.id.native_mute).setEnabled(true);
+        Player player = playerView.getPlayer();
+        updateTracks(player == null ? Tracks.EMPTY : player.getCurrentTracks());
     }
 }

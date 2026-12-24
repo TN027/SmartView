@@ -377,7 +377,9 @@ export class WebPlayerViewComponent implements OnDestroy {
         binding: this.activeBinding,
         selectedPlayer: this.selectedPlayer,
         isLive: this.resolvedIsLive,
-        renderable: () => !this.sourceSniff.busy(),
+        renderable: () =>
+            !this.sourceSniff.busy() &&
+            !this.recoveryActions.nativeFirstSuppressed(),
         suspended: this.androidPlayback.suspended,
         handoff: this.applicationHandoff,
     });
@@ -408,6 +410,19 @@ export class WebPlayerViewComponent implements OnDestroy {
     constructor() {
         effect(() => this.activity.begin(this.playback()));
         if (this.androidPlayback.isShell) {
+            effect(() => {
+                if (!this.androidPlayback.isEnabled()) return;
+                const sessionKey = this.playbackSessionKey();
+                const playback = this.resolvedPlayback();
+                if (!sessionKey || !playback?.streamUrl) return;
+                if (!this.androidPlayback.canOpen(playback)) return;
+                untracked(() =>
+                    this.recoveryActions.autoOpenNativeFirst(
+                        sessionKey,
+                        playback
+                    )
+                );
+            });
             effect(() => {
                 const issue = this.visiblePlaybackDiagnostic();
                 if (issue) {

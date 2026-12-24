@@ -87,9 +87,9 @@ public class Prefs {
         prefs.edit().putBoolean(KEY_NATIVE_PLAYBACK, enabled).apply();
     }
 
-    /** Offer the external player when the browser player cannot play a stream. */
+    /** Offer the external player when the browser player cannot play a stream (off by default: native player first). */
     public boolean promptExternalOnError() {
-        return prefs.getBoolean(KEY_PROMPT_ON_ERROR, true);
+        return prefs.getBoolean(KEY_PROMPT_ON_ERROR, false);
     }
 
     public void setPromptExternalOnError(boolean value) {

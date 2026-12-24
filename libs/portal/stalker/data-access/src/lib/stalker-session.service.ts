@@ -436,13 +436,22 @@ export class StalkerSessionService {
                 // session read yielded. Its fence will drain this published
                 // slot; abort before putting another get_profile on the wire.
                 this.portalRepairDiscoveries.assertAvailable(playlist._id);
+                // Never re-present a persisted token that already failed auth
+                // in this run — portals may echo it back without `not_valid`.
+                const storedToken = this.tokens.isRetired(
+                    portalKey,
+                    runtimeFingerprint,
+                    stored.token
+                )
+                    ? undefined
+                    : stored.token;
                 const result = await this.authenticate(
                     portalUrl,
                     macAddress,
                     identity,
                     {
                         ...(options.silent ? { silent: true } : {}),
-                        storedToken: stored.token,
+                        storedToken,
                         credentials: {
                             username: playlist.username,
                             password: playlist.password,
@@ -454,6 +463,7 @@ export class StalkerSessionService {
                         // profile is the only thing that could teach it. One
                         // request, once; every later start skips.
                         skipProfileWhenReused:
+                            Boolean(storedToken) &&
                             stored.watchdogTimeoutSeconds !== undefined,
                     }
                 );
@@ -474,6 +484,9 @@ export class StalkerSessionService {
                     fingerprint,
                     this.watchdog
                 );
+                if (result.token && result.token !== storedToken) {
+                    this.tokens.clearRetired(portalKey, runtimeFingerprint);
+                }
                 return this.tokens.set(
                     portalKey,
                     { token: result.token, timing },

@@ -47,6 +47,7 @@ import {
     type SeasonLoadStates,
 } from './portal-inline-player-episode-panel.host';
 import { WebPlayerViewComponent } from '../web-player-view/web-player-view.component';
+import type { FreshLivePlaybackResolver } from '../web-player-view/android-native-playback-request';
 import type {
     SeriesEpisodeMetadata,
     SeriesPlaybackNavigation,
@@ -98,6 +99,9 @@ import type { UpNextRailItem } from './up-next-rail.util';
 export class PortalInlinePlayerComponent {
     readonly playbackSessionKey = input.required<string>();
     readonly playback = input<ResolvedPortalPlayback | null>(null);
+    readonly resolveFreshPlayback = input<FreshLivePlaybackResolver | null>(
+        null
+    );
     readonly playbackPending = input(false);
     readonly episodeMetadata = input<SeriesEpisodeMetadata | null>(null);
     readonly seriesNavigation = input<SeriesPlaybackNavigation | null>(null);

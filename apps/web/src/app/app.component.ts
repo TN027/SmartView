@@ -142,7 +142,22 @@ export class AppComponent implements OnInit {
         });
 
         effect(() => {
-            if (this.smartViewAuth.unlocked() && !this.authenticatedBooted) {
+            const authorized = this.smartViewAuth.unlocked();
+            const bridge = (
+                window as unknown as {
+                    TvShell?: { postMessage(message: string): void };
+                }
+            ).TvShell;
+            if (typeof bridge?.postMessage === 'function') {
+                try {
+                    bridge.postMessage(
+                        JSON.stringify(['setSmartViewAuthorized', authorized])
+                    );
+                } catch {
+                    // Bridge may be unavailable during teardown.
+                }
+            }
+            if (authorized && !this.authenticatedBooted) {
                 this.authenticatedBooted = true;
                 this.startAuthenticatedApp();
             }
