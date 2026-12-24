@@ -105,11 +105,12 @@ export class PlaybackDiagnosticPanelComponent {
     readonly androidActions = computed<readonly AndroidRecoveryAction[]>(() => {
         const recovery = this.androidRecovery();
         if (!recovery) return [];
-        const { code } = this.diagnostic();
+        const { code, nativeErrorCode } = this.diagnostic();
         const formatFailure =
             code === 'unsupported-codec' ||
             code === 'unsupported-container' ||
-            code === 'media-decode-error';
+            code === 'media-decode-error' ||
+            (code === 'unknown-playback-error' && nativeErrorCode === 4);
         const retry = recovery.returning
             ? 'return'
             : code === 'network-error'

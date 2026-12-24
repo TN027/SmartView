@@ -1489,7 +1489,7 @@ public class MainActivity extends ComponentActivity {
 
     private void updatePresentation() {
         boolean touch = loadedLayoutWidth == ShellSite.DEVICE_VIEWPORT;
-        boolean handheldControls = touch || !tvDevice;
+        boolean handheldControls = false;
         boolean immersive = !handheldControls || customView != null;
         if (webView != null) {
             webView.getSettings().setLoadWithOverviewMode(!touch);

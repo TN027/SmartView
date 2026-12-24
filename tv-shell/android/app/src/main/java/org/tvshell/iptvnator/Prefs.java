@@ -39,10 +39,9 @@ public class Prefs {
         prefs.edit().putString("layoutMode", mode.name()).apply();
     }
 
-    /** Device type stays stable when the phone rotates or the window changes size. */
+    /** Always use the 16:9 widescreen TV layout in the SmartView APK. */
     public boolean useTvLayout(Context context) {
-        return LayoutPolicy.useTvLayout(layoutMode().name(), isTvDevice(context),
-            context.getResources().getConfiguration().screenWidthDp);
+        return true;
     }
 
     public static boolean isTvDevice(Context context) {
@@ -80,7 +79,7 @@ public class Prefs {
     }
 
     public boolean nativePlayback() {
-        return prefs.getBoolean(KEY_NATIVE_PLAYBACK, false);
+        return prefs.getBoolean(KEY_NATIVE_PLAYBACK, true);
     }
 
     public void setNativePlayback(boolean enabled) {
