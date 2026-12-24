@@ -1,9 +1,4 @@
-import {
-    Component,
-    EventEmitter,
-    input,
-    NO_ERRORS_SCHEMA,
-} from '@angular/core';
+import { Component, EventEmitter, input, NO_ERRORS_SCHEMA, signal } from '@angular/core';
 import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
 import { LazySnackBar } from '@iptvnator/services/lazy-snack-bar';
 import { Router } from '@angular/router';
@@ -52,6 +47,7 @@ import { AppDateLocaleService } from '@iptvnator/workspace/runtime/data-access';
 import { ElectronServiceStub } from '@iptvnator/workspace/runtime/data-access/testing';
 import { SettingsService } from '@iptvnator/workspace/runtime/data-access';
 import { XtreamStartupRefreshService } from '@iptvnator/services/xtream-startup-refresh';
+import { SmartViewAuthService } from './auth/smartview-auth.service';
 
 /** Writable double for the bridge's read-only capability getters. */
 type EpgBridgeStub = {
@@ -146,6 +142,13 @@ describe('AppComponent', () => {
                 MockProvider(ParentalLockEnforcementService, {
                     start: jest.fn(),
                 }),
+                {
+                    provide: SmartViewAuthService,
+                    useValue: {
+                        unlocked: signal(true),
+                        initialize: jest.fn().mockResolvedValue(undefined),
+                    },
+                },
                 {
                     provide: Actions,
                     useValue: new Actions(actions),

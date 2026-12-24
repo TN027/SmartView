@@ -1,0 +1,13 @@
+{
+  "$schema": "https://unpkg.com/wrangler@latest/config-schema.json",
+  "name": "iptv-ultra-api",
+  "main": "worker.js",
+  "compatibility_date": "2026-01-01",
+  "d1_databases": [
+    {
+      "binding": "MY_DB",
+      "database_name": "iptv-ultra-db",
+      "database_id": "19620512-f53c-4608-ba04-f0adf57cef0f"
+    }
+  ]
+}

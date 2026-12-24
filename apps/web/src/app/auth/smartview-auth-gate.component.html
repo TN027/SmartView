@@ -1,0 +1,248 @@
+<div class="sv-auth-shell" (paste)="onPaste($event)">
+    <div class="sv-auth-card">
+        <header class="sv-auth-header">
+            <img
+                src="assets/icons/smartview-logo.svg"
+                alt="SmartView"
+                class="sv-auth-logo"
+            />
+            <div class="sv-auth-brand">
+                <h1>SmartView</h1>
+                <p class="sv-auth-byline">Made by Ravi Patidar</p>
+            </div>
+            <span class="sv-status-badge" [attr.data-status]="auth.status()">
+                {{ statusLabel() }}
+            </span>
+        </header>
+
+        @if (auth.statusReason()) {
+            <div class="sv-banner sv-banner-info">{{ auth.statusReason() }}</div>
+        }
+        @if (auth.errorMessage()) {
+            <div class="sv-banner sv-banner-err">{{ auth.errorMessage() }}</div>
+        }
+        @if (auth.successMessage()) {
+            <div class="sv-banner sv-banner-ok">{{ auth.successMessage() }}</div>
+        }
+
+        <div class="sv-auth-grid">
+            <!-- Left column: Device Code & Payment Details -->
+            <section class="sv-panel">
+                <div class="sv-section-label">Device Code</div>
+                <div class="sv-code-row">
+                    <span class="sv-device-code">{{
+                        auth.activationCode() || 'Generating...'
+                    }}</span>
+                    <button
+                        type="button"
+                        class="sv-btn"
+                        [disabled]="!auth.activationCode()"
+                        (click)="onCopyCode()"
+                    >
+                        {{ copiedCode() ? 'Copied' : 'Copy Code' }}
+                    </button>
+                </div>
+
+                @if (priceDisplay()) {
+                    <div class="sv-price-line">
+                        Amount: <strong>{{ priceDisplay() }}</strong>
+                    </div>
+                }
+
+                @if (auth.settings().payment_instructions) {
+                    <p class="sv-muted">
+                        {{ auth.settings().payment_instructions }}
+                    </p>
+                }
+
+                @if (auth.settings().qr_code_url) {
+                    <div class="sv-qr-wrap">
+                        <img
+                            [src]="auth.settings().qr_code_url"
+                            alt="Payment QR"
+                            class="sv-qr-img"
+                        />
+                    </div>
+                }
+
+                <div class="sv-upi-box">
+                    <div>
+                        <div class="sv-section-label">UPI ID</div>
+                        <div class="sv-upi-value">
+                            {{ auth.settings().upi_id }}
+                        </div>
+                    </div>
+                    <button type="button" class="sv-btn" (click)="onCopyUpi()">
+                        {{ copiedUpi() ? 'Copied' : 'Copy UPI' }}
+                    </button>
+                </div>
+
+                <!-- Mobile QR Upload Helper (especially for Android TV) -->
+                @if (auth.settings().allow_payment_proof) {
+                    <div class="sv-mobile-upload">
+                        <div class="sv-section-label">
+                            Upload From Phone (Optional)
+                        </div>
+                        <button
+                            type="button"
+                            class="sv-btn"
+                            [disabled]="auth.mobileQrLoading()"
+                            (click)="onGenerateMobileQr()"
+                        >
+                            {{
+                                auth.mobileQrLoading()
+                                    ? 'Generating QR...'
+                                    : auth.mobileQrDataUrl()
+                                      ? 'Refresh Mobile QR'
+                                      : 'Show Mobile Upload QR'
+                            }}
+                        </button>
+                        @if (auth.mobileQrDataUrl()) {
+                            <div class="sv-qr-wrap">
+                                <img
+                                    [src]="auth.mobileQrDataUrl()"
+                                    alt="Mobile upload QR"
+                                    class="sv-qr-img"
+                                />
+                                <div class="sv-muted">
+                                    Scan with your phone to upload screenshot
+                                    directly.
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </section>
+
+            <!-- Right column: Optional Activation Form -->
+            <section class="sv-panel">
+                <div class="sv-section-label">Activation Request</div>
+                <p class="sv-muted">
+                    All fields below are optional. You may submit with every
+                    field empty.
+                </p>
+
+                <div class="sv-field">
+                    <label for="svName">Customer Name (Optional)</label>
+                    <input
+                        id="svName"
+                        type="text"
+                        [ngModel]="customerName()"
+                        (ngModelChange)="customerName.set($event)"
+                        maxlength="120"
+                    />
+                </div>
+
+                <div class="sv-field-row">
+                    <div class="sv-field">
+                        <label for="svMobile">Mobile (Optional)</label>
+                        <input
+                            id="svMobile"
+                            type="text"
+                            [ngModel]="customerMobile()"
+                            (ngModelChange)="customerMobile.set($event)"
+                            maxlength="40"
+                        />
+                    </div>
+                    <div class="sv-field">
+                        <label for="svEmail">Email (Optional)</label>
+                        <input
+                            id="svEmail"
+                            type="email"
+                            [ngModel]="customerEmail()"
+                            (ngModelChange)="customerEmail.set($event)"
+                            maxlength="160"
+                        />
+                    </div>
+                </div>
+
+                @if (auth.settings().allow_payment_proof) {
+                    <div class="sv-field">
+                        <label for="svRef"
+                            >Payment Transaction ID / UTR (Optional)</label
+                        >
+                        <input
+                            id="svRef"
+                            type="text"
+                            [ngModel]="paymentReference()"
+                            (ngModelChange)="paymentReference.set($event)"
+                            maxlength="80"
+                        />
+                    </div>
+
+                    <div class="sv-field">
+                        <label for="svShot"
+                            >Payment Screenshot — JPG / PNG / WEBP (Optional, or
+                            paste)</label
+                        >
+                        <input
+                            id="svShot"
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            (change)="onFileSelected($event)"
+                        />
+                        @if (screenshotError()) {
+                            <div class="sv-field-err">
+                                {{ screenshotError() }}
+                            </div>
+                        }
+                        @if (screenshotDataUrl()) {
+                            <div class="sv-preview-box">
+                                <img
+                                    [src]="screenshotDataUrl()"
+                                    alt="Payment screenshot preview"
+                                    class="sv-preview-img"
+                                />
+                                <button
+                                    type="button"
+                                    class="sv-btn"
+                                    (click)="removeScreenshot()"
+                                >
+                                    Remove Screenshot
+                                </button>
+                            </div>
+                        }
+                    </div>
+                }
+
+                <div class="sv-field">
+                    <label for="svMsg">Message (Optional)</label>
+                    <textarea
+                        id="svMsg"
+                        rows="2"
+                        [ngModel]="customerMessage()"
+                        (ngModelChange)="customerMessage.set($event)"
+                        maxlength="500"
+                    ></textarea>
+                </div>
+
+                <div class="sv-actions">
+                    <button
+                        type="button"
+                        class="sv-btn sv-btn-primary"
+                        [disabled]="auth.submitting()"
+                        (click)="onSubmit()"
+                    >
+                        {{
+                            auth.submitting()
+                                ? 'Submitting...'
+                                : 'Submit Activation Request'
+                        }}
+                    </button>
+                    <button
+                        type="button"
+                        class="sv-btn"
+                        [disabled]="auth.checking()"
+                        (click)="onRefresh()"
+                    >
+                        {{
+                            auth.checking()
+                                ? 'Checking...'
+                                : 'Refresh Authorization Status'
+                        }}
+                    </button>
+                </div>
+            </section>
+        </div>
+    </div>
+</div>

@@ -45,6 +45,8 @@ import { AppUpdateNotificationPanelComponent } from './app-update-notification-p
 import { AppStartupStatusComponent } from './app-startup-status.component';
 import { syncDocumentLanguage } from './services/document-language';
 import { SourceSyncStatusComponent } from './source-sync-status.component';
+import { SmartViewAuthGateComponent } from './auth/smartview-auth-gate.component';
+import { SmartViewAuthService } from './auth/smartview-auth.service';
 import { createLogger } from '@iptvnator/shared/logging';
 
 const logger = createLogger('App');
@@ -73,12 +75,15 @@ const logger = createLogger('App');
         AppUpdateNotificationPanelComponent,
         EpgProgressPanelComponent,
         RouterOutlet,
+        SmartViewAuthGateComponent,
         WindowControlsComponent,
         SourceSyncStatusComponent,
     ],
 })
 export class AppComponent implements OnInit {
     readonly routeReady = signal(false);
+    readonly smartViewAuth = inject(SmartViewAuthService);
+    private authenticatedBooted = false;
     get mountWindowControls() {
         return (
             this.runtime.usesCustomWindowControls &&
@@ -136,6 +141,13 @@ export class AppComponent implements OnInit {
             document.documentElement.dataset.coverSize = size;
         });
 
+        effect(() => {
+            if (this.smartViewAuth.unlocked() && !this.authenticatedBooted) {
+                this.authenticatedBooted = true;
+                this.startAuthenticatedApp();
+            }
+        });
+
         // Mount with the first render, but keep the strip and its space hidden
         // until the read settles. Updating the body synchronously avoids a
         // second Angular render for the default (visible) preference.
@@ -167,11 +179,18 @@ export class AppComponent implements OnInit {
     }
 
     ngOnInit() {
+        this.translate.setDefaultLang(this.DEFAULT_LANG);
+        this.initSettings();
+        void this.smartViewAuth.initialize();
+        if (this.smartViewAuth.unlocked() && !this.authenticatedBooted) {
+            this.authenticatedBooted = true;
+            this.startAuthenticatedApp();
+        }
+    }
+
+    private startAuthenticatedApp(): void {
         this.triggerAutoUpdatePlaylists();
         this.store.dispatch(PlaylistActions.loadPlaylists());
-        this.translate.setDefaultLang(this.DEFAULT_LANG);
-
-        this.initSettings();
     }
 
     /**

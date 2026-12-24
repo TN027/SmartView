@@ -1,0 +1,3222 @@
+/**
+ * ============================================================================
+ * SmartView — Cloudflare Worker Authorization API & SmartView Admin Panel
+ * Made by Ravi Patidar · Publisher: TN027
+ * ============================================================================
+ * Target Worker Name : iptv-ultra-api
+ * Target D1 Database : iptv-ultra-db
+ * Target D1 Binding  : env.MY_DB
+ * Dependencies       : ZERO (100% native Cloudflare Workers + Web Crypto API)
+ *
+ * Required Encrypted Secrets (preserved from existing deployment):
+ *   LICENSE_SIGNING_PRIVATE_KEY_JWK  (ECDSA P-256 private JWK for signing grants)
+ *   ADMIN_PASSWORD_HASH              (pbkdf2_sha256$<iters>$<b64salt>$<b64hash>)
+ * Optional Encrypted Secrets:
+ *   ADMIN_USERNAME                   (Owner login username; defaults to "admin")
+ *   ALLOW_ADMIN_BOOTSTRAP            ("true" ONLY during initial first-run setup)
+ *
+ * Security & Privacy:
+ *   - Never accepts or stores IPTV URLs, MACs, credentials, or watch history.
+ *   - All authorization verifications return ECDSA P-256 (ES256) signed payloads.
+ *   - Only the PUBLIC JWK (kty, crv, x, y) is ever exposed at /api/auth/public-key.
+ *   - Invalidates legacy ULTRA-* activation codes and old session cookies.
+ *   - All optional customer submission fields may be left empty.
+ *   - Payment screenshots are validated by magic bytes, capped at 700 KB binary,
+ *     stored privately in D1 BLOB table payment_screenshots, and served ONLY to
+ *     authenticated owners via /api/admin/payment/screenshot/:id.
+ *   - Never auto-approves payments from screenshots or submissions.
+ *   - Admin and mobile HTML UIs use DOM createElement + textContent exclusively.
+ * ============================================================================
+ */
+
+const SESSION_COOKIE_NAME = "smartview_admin_sid";
+const SESSION_TTL_SEC = 12 * 60 * 60; // 12 hours
+const CHALLENGE_TTL_MS = 2 * 60 * 1000; // 2 minutes
+const MOBILE_TOKEN_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const LICENSE_OFFLINE_GRACE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const LICENSE_REFRESH_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
+const ACTIVATION_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const DEFAULT_UPI_ID = "ravipatidar.patel-1@oksbi";
+const DEFAULT_PAYEE_NAME = "SmartView";
+const DEFAULT_SUPPORT = "Made by Ravi Patidar";
+const DEFAULT_INSTRUCTIONS =
+  "Submit an activation request. Payment details and payment proof are optional.";
+const MAX_SCREENSHOT_BYTES = 700 * 1024; // 700 KB binary
+const ALLOWED_SCREENSHOT_MIMES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp"
+]);
+
+export default {
+  async fetch(request, env) {
+    try {
+      const url = new URL(request.url);
+      const path = url.pathname.replace(/\/+$/, "") || "/";
+      const method = request.method.toUpperCase();
+
+      if (!env.MY_DB) {
+        return jsonResponse(
+          { ok: false, error: "D1 binding MY_DB is not configured." },
+          503,
+          isPublicCorsPath(path)
+        );
+      }
+
+      // ── CORS Preflight for Public Customer Endpoints ONLY ─────────────────
+      if (method === "OPTIONS" && isPublicCorsPath(path)) {
+        return new Response(null, { status: 204, headers: corsHeaders() });
+      }
+
+      // ── Public Health, Settings & Signing Public Key ──────────────────────
+      if (method === "GET" && path === "/health") {
+        return await handleHealth(env);
+      }
+      if (method === "GET" && path === "/api/app/settings") {
+        return await handlePublicSettings(env);
+      }
+      if (method === "GET" && path === "/api/auth/public-key") {
+        return await handlePublicKey(env);
+      }
+
+      // ── Public Customer Device & Payment Endpoints ────────────────────────
+      if (method === "POST" && path === "/api/device/register") {
+        return await handleDeviceRegister(request, env);
+      }
+      if (method === "POST" && path === "/api/device/challenge") {
+        return await handleDeviceChallenge(request, env);
+      }
+      if (method === "POST" && path === "/api/device/verify") {
+        return await handleDeviceVerify(request, env);
+      }
+      if (method === "POST" && path === "/api/device/mobile-upload-link") {
+        return await handleDeviceMobileUploadLink(request, env, url.origin);
+      }
+      if (method === "POST" && path === "/api/payment/submit") {
+        return await handlePaymentSubmit(request, env);
+      }
+
+      // ── Mobile QR Payment Proof Upload Page & Endpoints ───────────────────
+      if (method === "GET" && path.startsWith("/pay/")) {
+        const token = path.slice("/pay/".length).trim();
+        return htmlResponse(renderMobileUploadHtml(token));
+      }
+      if (method === "GET" && path === "/api/mobile/info") {
+        return await handleMobileInfo(url, env);
+      }
+      if (method === "POST" && path === "/api/mobile/submit") {
+        return await handleMobileSubmit(request, env);
+      }
+
+      // ── Private Owner Admin Panel UI ──────────────────────────────────────
+      if (method === "GET" && (path === "/admin" || path === "/")) {
+        return htmlResponse(renderAdminHtml());
+      }
+
+      // ── Owner Admin Authentication Endpoints ──────────────────────────────
+      if (method === "GET" && path === "/api/admin/me") {
+        return await handleAdminMe(request, env);
+      }
+      if (method === "POST" && path === "/api/admin/bootstrap") {
+        return await handleAdminBootstrap(request, env);
+      }
+      if (method === "POST" && path === "/api/admin/login") {
+        return await handleAdminLogin(request, env);
+      }
+      if (method === "POST" && path === "/api/admin/logout") {
+        return await handleAdminLogout(request, env);
+      }
+
+      // ── Protected Owner Admin API Endpoints ───────────────────────────────
+      if (path.startsWith("/api/admin/")) {
+        const auth = await requireAdminSession(request, env, method !== "GET");
+        if (auth.errorResponse) return auth.errorResponse;
+        const session = auth.session;
+
+        if (method === "GET" && path === "/api/admin/dashboard") {
+          return await handleAdminDashboard(env);
+        }
+        if (method === "GET" && path === "/api/admin/devices") {
+          return await handleAdminDevices(url, env);
+        }
+        if (method === "GET" && path === "/api/admin/payments") {
+          return await handleAdminPayments(url, env);
+        }
+        if (method === "GET" && path.startsWith("/api/admin/payment/screenshot/")) {
+          const idStr = path.slice("/api/admin/payment/screenshot/".length);
+          return await handleAdminPaymentScreenshot(idStr, env);
+        }
+        if (method === "POST" && path === "/api/admin/device/approve") {
+          return await handleAdminDeviceApprove(request, env, session);
+        }
+        if (method === "POST" && path === "/api/admin/device/reject") {
+          return await handleAdminDeviceReject(request, env, session);
+        }
+        if (method === "POST" && path === "/api/admin/device/suspend") {
+          return await handleAdminDeviceSuspend(request, env, session);
+        }
+        if (method === "POST" && path === "/api/admin/device/reactivate") {
+          return await handleAdminDeviceReactivate(request, env, session);
+        }
+        if (method === "POST" && path === "/api/admin/device/revoke") {
+          return await handleAdminDeviceRevoke(request, env, session);
+        }
+        if (method === "POST" && path === "/api/admin/device/extend") {
+          return await handleAdminDeviceExtend(request, env, session);
+        }
+        if (method === "POST" && path === "/api/admin/device/price") {
+          return await handleAdminDevicePrice(request, env, session);
+        }
+        if (method === "POST" && path === "/api/admin/device/delete") {
+          return await handleAdminDeviceDelete(request, env, session);
+        }
+        if (method === "POST" && path === "/api/admin/device/transfer") {
+          return await handleAdminDeviceTransfer(request, env, session);
+        }
+        if (method === "POST" && path === "/api/admin/device/reset") {
+          return await handleAdminDeviceReset(request, env, session);
+        }
+        if (method === "POST" && path === "/api/admin/settings") {
+          return await handleAdminUpdateSettings(request, env, session);
+        }
+        if (method === "GET" && path === "/api/admin/audit-logs") {
+          return await handleAdminAuditLogs(url, env);
+        }
+      }
+
+      return jsonResponse({ ok: false, error: "Endpoint not found." }, 404);
+    } catch (_) {
+      return jsonResponse({ ok: false, error: "Internal server error." }, 500);
+    }
+  }
+};
+
+function isPublicCorsPath(path) {
+  return (
+    path === "/health" ||
+    path === "/api/app/settings" ||
+    path === "/api/auth/public-key" ||
+    path.startsWith("/api/device/") ||
+    path.startsWith("/api/payment/") ||
+    path.startsWith("/api/mobile/")
+  );
+}
+
+// ============================================================================
+// Health, Public Settings & Public Signing Key
+// ============================================================================
+
+async function handleHealth(env) {
+  let dbConnected = false;
+  let schemaReady = false;
+  let screenshotTableReady = false;
+  try {
+    const ping = await env.MY_DB.prepare("SELECT 1 AS ok").first();
+    dbConnected = Boolean(ping && ping.ok === 1);
+    if (dbConnected) {
+      const tbls = (
+        await env.MY_DB.prepare(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('devices','payment_screenshots','mobile_upload_tokens')"
+        ).all()
+      ).results || [];
+      const names = new Set(tbls.map((t) => t.name));
+      schemaReady = names.has("devices");
+      screenshotTableReady = names.has("payment_screenshots") && names.has("mobile_upload_tokens");
+    }
+  } catch (_) {
+    dbConnected = false;
+  }
+
+  let signingConfigured = false;
+  try {
+    if (env.LICENSE_SIGNING_PRIVATE_KEY_JWK) {
+      await importSigningPrivateKey(env.LICENSE_SIGNING_PRIVATE_KEY_JWK);
+      signingConfigured = true;
+    }
+  } catch (_) {
+    signingConfigured = false;
+  }
+
+  const ok = dbConnected && schemaReady;
+  return jsonResponse(
+    {
+      ok,
+      service: "smartview-api",
+      app: "SmartView",
+      publisher: "TN027",
+      developer: "Ravi Patidar",
+      database: dbConnected ? "connected" : "error",
+      schema_ready: schemaReady,
+      smartview_migration_ready: screenshotTableReady,
+      signing_configured: signingConfigured,
+      timestamp: new Date().toISOString()
+    },
+    ok ? 200 : 503,
+    true
+  );
+}
+
+async function handlePublicSettings(env) {
+  const row = await loadAppSettings(env);
+  return jsonResponse(
+    {
+      ok: true,
+      settings: {
+        purchase_price: row.purchase_price || "",
+        currency: row.currency || "INR",
+        upi_id: row.upi_id || DEFAULT_UPI_ID,
+        upi_payee_name: row.upi_payee_name || DEFAULT_PAYEE_NAME,
+        qr_code_url: row.qr_code_url || "",
+        payment_instructions: row.payment_instructions || DEFAULT_INSTRUCTIONS,
+        allow_payment_proof: row.allow_payment_proof !== 0,
+        support_contact: row.support_contact || DEFAULT_SUPPORT,
+        min_supported_version: row.min_supported_version || "1.0.0",
+        latest_app_version: row.latest_app_version || "1.0.0",
+        update_message: row.update_message || "",
+        maintenance_mode: row.maintenance_mode === 1,
+        maintenance_message: row.maintenance_message || "",
+        updated_at: row.updated_at || ""
+      }
+    },
+    200,
+    true
+  );
+}
+
+async function handlePublicKey(env) {
+  if (!env.LICENSE_SIGNING_PRIVATE_KEY_JWK) {
+    return jsonResponse({ ok: false, error: "Signing key not configured." }, 503, true);
+  }
+  try {
+    const raw = JSON.parse(env.LICENSE_SIGNING_PRIVATE_KEY_JWK);
+    if (!raw || raw.kty !== "EC" || raw.crv !== "P-256" || !raw.x || !raw.y) {
+      return jsonResponse({ ok: false, error: "Invalid signing key configuration." }, 500, true);
+    }
+    // Strictly return public EC coordinates only — never include private scalar "d".
+    const publicJwk = {
+      kty: raw.kty,
+      crv: raw.crv,
+      x: raw.x,
+      y: raw.y
+    };
+    return jsonResponse({ ok: true, alg: "ES256", public_jwk: publicJwk }, 200, true);
+  } catch (_) {
+    return jsonResponse({ ok: false, error: "Could not export public key." }, 500, true);
+  }
+}
+
+async function loadAppSettings(env) {
+  const row = await env.MY_DB.prepare(
+    `SELECT purchase_price, currency, upi_id, upi_payee_name, qr_code_url,
+            payment_instructions, allow_payment_proof, support_contact,
+            min_supported_version, latest_app_version, update_message,
+            maintenance_mode, maintenance_message, updated_at
+     FROM app_settings WHERE id = 1`
+  ).first();
+  return row || {
+    purchase_price: "",
+    currency: "INR",
+    upi_id: DEFAULT_UPI_ID,
+    upi_payee_name: DEFAULT_PAYEE_NAME,
+    qr_code_url: "",
+    payment_instructions: DEFAULT_INSTRUCTIONS,
+    allow_payment_proof: 1,
+    support_contact: DEFAULT_SUPPORT,
+    min_supported_version: "1.0.0",
+    latest_app_version: "1.0.0",
+    update_message: "",
+    maintenance_mode: 0,
+    maintenance_message: "",
+    updated_at: ""
+  };
+}
+
+// ============================================================================
+// Public Customer Device Registration, Verification & Payment Proof
+// ============================================================================
+
+async function handleDeviceRegister(request, env) {
+  const ip = getClientIp(request);
+  if (!(await checkRateLimit(env, `reg:${ip}`, 30, 300))) {
+    return jsonResponse({ ok: false, error: "Too many registration requests. Please try again shortly." }, 429, true);
+  }
+
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400, true);
+
+  // Reject legacy client identifiers explicitly
+  const legacyCode = cleanStr(body.legacy_code || body.activation_code, 64);
+  if (legacyCode && /^ULTRA-/i.test(legacyCode)) {
+    return jsonResponse(
+      { ok: false, error: "Legacy activation codes are no longer accepted. Please update to SmartView." },
+      403,
+      true
+    );
+  }
+
+  const deviceId = cleanStr(body.device_id, 128);
+  const publicKeySpki = cleanStr(body.public_key_spki, 2048);
+  const deviceName = cleanStr(body.device_name, 120);
+  const deviceModel = cleanStr(body.device_model, 120);
+  const androidVersion = cleanStr(body.android_version, 40);
+  const appVersion = cleanStr(body.app_version, 40);
+  const platform = cleanStr(body.platform, 40) || "unknown";
+
+  if (!isValidDeviceId(deviceId)) {
+    return jsonResponse({ ok: false, error: "Valid device_id is required." }, 400, true);
+  }
+  if (!publicKeySpki || publicKeySpki.length < 40) {
+    return jsonResponse({ ok: false, error: "Valid ECDSA P-256 public_key_spki is required." }, 400, true);
+  }
+
+  let publicKeyHash;
+  try {
+    await importDeviceVerifyPublicKey(publicKeySpki);
+    publicKeyHash = await sha256Hex(publicKeySpki);
+  } catch (_) {
+    return jsonResponse({ ok: false, error: "Invalid ECDSA P-256 public key format." }, 400, true);
+  }
+
+  const existing = await env.MY_DB.prepare(
+    `SELECT device_id, activation_code, public_key_hash, status, status_reason, custom_price
+     FROM devices WHERE device_id = ?`
+  ).bind(deviceId).first();
+
+  const nowIso = new Date().toISOString();
+
+  if (existing) {
+    if (existing.public_key_hash !== publicKeyHash) {
+      return jsonResponse(
+        {
+          ok: false,
+          license_status: "TRANSFER_REQUIRED",
+          error: "Installation security key mismatch. Contact the SmartView owner to transfer or reset this device."
+        },
+        409,
+        true
+      );
+    }
+
+    // Rotate any legacy non-SV activation code to SV-XXXX-XXXX automatically
+    let activationCode = existing.activation_code;
+    if (!activationCode || !activationCode.startsWith("SV-")) {
+      activationCode = await allocateUniqueActivationCode(env);
+      if (!activationCode) {
+        return jsonResponse({ ok: false, error: "Could not allocate activation code. Retry." }, 500, true);
+      }
+    }
+
+    await env.MY_DB.prepare(
+      `UPDATE devices
+       SET activation_code = ?, device_name = ?, device_model = ?,
+           android_version = ?, app_version = ?, platform = ?, updated_at = ?
+       WHERE device_id = ?`
+    ).bind(activationCode, deviceName, deviceModel, androidVersion, appVersion, platform, nowIso, deviceId).run();
+
+    const eff = await resolveDeviceStatus(env, deviceId);
+    const settings = await loadAppSettings(env);
+    return jsonResponse(
+      {
+        ok: true,
+        device_id: existing.device_id,
+        activation_code: activationCode,
+        license_status: eff.effectiveStatus,
+        status_reason: eff.statusReason,
+        custom_price: existing.custom_price || "",
+        effective_price: existing.custom_price || settings.purchase_price || "",
+        currency: settings.currency || "INR",
+        expires_at: eff.expiresAt,
+        is_lifetime: eff.isLifetime
+      },
+      200,
+      true
+    );
+  }
+
+  const activationCode = await allocateUniqueActivationCode(env);
+  if (!activationCode) {
+    return jsonResponse({ ok: false, error: "Could not allocate activation code. Retry." }, 500, true);
+  }
+
+  await env.MY_DB.prepare(
+    `INSERT INTO devices (
+       device_id, activation_code, public_key_spki, public_key_hash,
+       device_name, device_model, android_version, app_version, platform,
+       status, created_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_PAYMENT', ?, ?)`
+  ).bind(
+    deviceId, activationCode, publicKeySpki, publicKeyHash,
+    deviceName, deviceModel, androidVersion, appVersion, platform,
+    nowIso, nowIso
+  ).run();
+
+  const settings = await loadAppSettings(env);
+  return jsonResponse(
+    {
+      ok: true,
+      device_id: deviceId,
+      activation_code: activationCode,
+      license_status: "PENDING_PAYMENT",
+      status_reason: "",
+      custom_price: "",
+      effective_price: settings.purchase_price || "",
+      currency: settings.currency || "INR",
+      expires_at: null,
+      is_lifetime: false
+    },
+    201,
+    true
+  );
+}
+
+async function handleDeviceChallenge(request, env) {
+  const ip = getClientIp(request);
+  if (!(await checkRateLimit(env, `chal:${ip}`, 90, 300))) {
+    return jsonResponse({ ok: false, error: "Too many verification requests. Try again shortly." }, 429, true);
+  }
+
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400, true);
+
+  const deviceId = cleanStr(body.device_id, 128);
+  if (!isValidDeviceId(deviceId)) {
+    return jsonResponse({ ok: false, error: "Valid device_id is required." }, 400, true);
+  }
+
+  const device = await env.MY_DB.prepare(
+    "SELECT device_id FROM devices WHERE device_id = ?"
+  ).bind(deviceId).first();
+  if (!device) {
+    return jsonResponse({ ok: false, error: "Device is not registered yet." }, 404, true);
+  }
+
+  const nowMs = Date.now();
+  const expiresAt = nowMs + CHALLENGE_TTL_MS;
+  const nonce = randomHex(24);
+
+  await env.MY_DB.prepare("DELETE FROM device_challenges WHERE expires_at < ?").bind(nowMs).run();
+  await env.MY_DB.prepare(
+    "INSERT INTO device_challenges (nonce, device_id, expires_at, used) VALUES (?, ?, ?, 0)"
+  ).bind(nonce, deviceId, expiresAt).run();
+
+  return jsonResponse({ ok: true, nonce, expires_at: expiresAt, server_time_ms: nowMs }, 200, true);
+}
+
+async function handleDeviceVerify(request, env) {
+  const ip = getClientIp(request);
+  if (!(await checkRateLimit(env, `ver:${ip}`, 90, 300))) {
+    return jsonResponse({ ok: false, error: "Too many verification requests. Try again shortly." }, 429, true);
+  }
+
+  if (!env.LICENSE_SIGNING_PRIVATE_KEY_JWK) {
+    return jsonResponse({ ok: false, error: "Server signing key is not configured." }, 503, true);
+  }
+
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400, true);
+
+  const deviceId = cleanStr(body.device_id, 128);
+  const nonce = cleanStr(body.nonce, 128);
+  const challengeSignatureB64 = cleanStr(body.challenge_signature, 512);
+  const appVersion = cleanStr(body.app_version, 40);
+
+  if (!isValidDeviceId(deviceId) || !nonce || !challengeSignatureB64) {
+    return jsonResponse({ ok: false, error: "device_id, nonce, and challenge_signature are required." }, 400, true);
+  }
+
+  const device = await env.MY_DB.prepare(
+    `SELECT device_id, activation_code, public_key_spki, public_key_hash,
+            status, status_reason, custom_price
+     FROM devices WHERE device_id = ?`
+  ).bind(deviceId).first();
+  if (!device) {
+    return jsonResponse({ ok: false, error: "Device not registered." }, 404, true);
+  }
+
+  const nowMs = Date.now();
+  const chal = await env.MY_DB.prepare(
+    "SELECT nonce, device_id, expires_at, used FROM device_challenges WHERE nonce = ?"
+  ).bind(nonce).first();
+
+  if (!chal || chal.device_id !== deviceId || chal.used !== 0 || chal.expires_at < nowMs) {
+    return jsonResponse({ ok: false, error: "Verification challenge expired or invalid. Retry." }, 401, true);
+  }
+
+  const consumeRes = await env.MY_DB.prepare(
+    "UPDATE device_challenges SET used = 1 WHERE nonce = ? AND used = 0"
+  ).bind(nonce).run();
+  if (!consumeRes.meta || consumeRes.meta.changes !== 1) {
+    return jsonResponse({ ok: false, error: "Challenge replay rejected." }, 401, true);
+  }
+
+  const expectedMessage = `${deviceId}:${nonce}`;
+  const sigValid = await verifyDeviceSignature(
+    device.public_key_spki,
+    expectedMessage,
+    challengeSignatureB64
+  );
+  if (!sigValid) {
+    return jsonResponse({ ok: false, error: "Device cryptographic signature verification failed." }, 401, true);
+  }
+
+  const eff = await resolveDeviceStatus(env, deviceId, nowMs);
+  const settings = await loadAppSettings(env);
+  const nowIso = new Date(nowMs).toISOString();
+
+  await env.MY_DB.prepare(
+    `UPDATE devices
+     SET last_verified_at = ?, app_version = COALESCE(NULLIF(?, ''), app_version), updated_at = ?
+     WHERE device_id = ?`
+  ).bind(nowIso, appVersion, nowIso, deviceId).run();
+
+  // Compute offline grace cap: never exceed license expiry if non-lifetime
+  let offlineExpiresAtMs = nowMs;
+  if (eff.effectiveStatus === "ACTIVE") {
+    offlineExpiresAtMs = nowMs + LICENSE_OFFLINE_GRACE_MS;
+    if (!eff.isLifetime && eff.expiresAt) {
+      const licExpMs = Date.parse(eff.expiresAt);
+      if (Number.isFinite(licExpMs) && licExpMs < offlineExpiresAtMs) {
+        offlineExpiresAtMs = licExpMs;
+      }
+    }
+  }
+
+  const payload = {
+    v: 2,
+    app: "SmartView",
+    device_id: device.device_id,
+    public_key_hash: device.public_key_hash,
+    activation_code: device.activation_code,
+    license_key: eff.licenseKey,
+    license_status: eff.effectiveStatus,
+    license_type: eff.licenseType,
+    is_lifetime: eff.isLifetime,
+    license_expires_at: eff.expiresAt,
+    status_reason: eff.statusReason,
+    issued_at_ms: nowMs,
+    refresh_after_ms: nowMs + LICENSE_REFRESH_INTERVAL_MS,
+    expires_at_ms: offlineExpiresAtMs,
+    nonce
+  };
+
+  const payloadB64 = utf8ToBase64Url(JSON.stringify(payload));
+  const signatureB64 = await signLicensePayload(env.LICENSE_SIGNING_PRIVATE_KEY_JWK, payloadB64);
+
+  return jsonResponse(
+    {
+      ok: true,
+      payload_b64: payloadB64,
+      signature_b64: signatureB64,
+      server_time_ms: nowMs,
+      license_status: eff.effectiveStatus,
+      license_type: eff.licenseType,
+      is_lifetime: eff.isLifetime,
+      license_expires_at: eff.expiresAt,
+      status_reason: eff.statusReason,
+      custom_price: device.custom_price || "",
+      effective_price: device.custom_price || settings.purchase_price || "",
+      currency: settings.currency || "INR"
+    },
+    200,
+    true
+  );
+}
+
+async function resolveDeviceStatus(env, deviceId, nowMs = Date.now()) {
+  const device = await env.MY_DB.prepare(
+    "SELECT device_id, status, status_reason FROM devices WHERE device_id = ?"
+  ).bind(deviceId).first();
+  if (!device) {
+    return {
+      effectiveStatus: "PENDING_PAYMENT",
+      statusReason: "",
+      licenseKey: "",
+      licenseType: "",
+      isLifetime: false,
+      expiresAt: null
+    };
+  }
+
+  const license = await env.MY_DB.prepare(
+    `SELECT id, license_key, status, license_type, status_reason, expires_at, is_lifetime
+     FROM licenses
+     WHERE active_device_id = ?
+     ORDER BY id DESC LIMIT 1`
+  ).bind(deviceId).first();
+
+  let effectiveStatus = device.status || "PENDING_PAYMENT";
+  let statusReason = device.status_reason || "";
+  let licenseKey = "";
+  let licenseType = "";
+  let isLifetime = false;
+  let expiresAt = null;
+
+  if (license) {
+    licenseKey = license.license_key;
+    licenseType = license.license_type || "";
+    expiresAt = license.expires_at || null;
+    isLifetime = license.is_lifetime === 1 || !expiresAt;
+
+    if (license.status === "REVOKED" || device.status === "REVOKED") {
+      effectiveStatus = "REVOKED";
+      statusReason = license.status_reason || device.status_reason || "Access revoked by owner.";
+    } else if (license.status === "SUSPENDED" || device.status === "SUSPENDED") {
+      effectiveStatus = "SUSPENDED";
+      statusReason = license.status_reason || device.status_reason || "Access blocked by owner.";
+    } else if (license.status === "ACTIVE" && device.status === "ACTIVE") {
+      if (!isLifetime && expiresAt) {
+        const expMs = Date.parse(expiresAt);
+        if (Number.isFinite(expMs) && expMs <= nowMs) {
+          effectiveStatus = "EXPIRED";
+          statusReason = `License expired on ${expiresAt.slice(0, 10)}.`;
+        } else {
+          effectiveStatus = "ACTIVE";
+        }
+      } else {
+        effectiveStatus = "ACTIVE";
+      }
+    } else if (license.status === "EXPIRED") {
+      effectiveStatus = "EXPIRED";
+      statusReason = license.status_reason || "License has expired.";
+    }
+  } else if (device.status === "ACTIVE") {
+    effectiveStatus = "TRANSFER_REQUIRED";
+    statusReason = "This authorization is active on another device. Contact owner to transfer.";
+  }
+
+  return { effectiveStatus, statusReason, licenseKey, licenseType, isLifetime, expiresAt };
+}
+
+async function handleDeviceMobileUploadLink(request, env, origin) {
+  const ip = getClientIp(request);
+  if (!(await checkRateLimit(env, `mlink:${ip}`, 30, 300))) {
+    return jsonResponse({ ok: false, error: "Too many link requests. Try again shortly." }, 429, true);
+  }
+
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400, true);
+
+  const deviceId = cleanStr(body.device_id, 128);
+  const deviceSignatureB64 = cleanStr(body.device_signature, 512);
+  const timestampMs = Number(body.timestamp_ms || 0);
+
+  if (!isValidDeviceId(deviceId) || !deviceSignatureB64 || !Number.isFinite(timestampMs) || timestampMs <= 0) {
+    return jsonResponse({ ok: false, error: "Device cryptographic signature is required." }, 401, true);
+  }
+  if (Math.abs(Date.now() - timestampMs) > 15 * 60 * 1000) {
+    return jsonResponse({ ok: false, error: "Device clock is out of sync. Check date/time and retry." }, 401, true);
+  }
+
+  const device = await env.MY_DB.prepare(
+    "SELECT device_id, activation_code, public_key_spki FROM devices WHERE device_id = ?"
+  ).bind(deviceId).first();
+  if (!device) {
+    return jsonResponse({ ok: false, error: "Device not registered." }, 404, true);
+  }
+
+  const sigValid = await verifyDeviceSignature(
+    device.public_key_spki,
+    `${deviceId}:sv1:mobile:${timestampMs}`,
+    deviceSignatureB64
+  );
+  if (!sigValid) {
+    return jsonResponse({ ok: false, error: "Device ownership signature verification failed." }, 401, true);
+  }
+
+  const rawToken = randomHex(24);
+  const tokenHash = await sha256Hex(rawToken);
+  const nowMs = Date.now();
+  const expiresAt = nowMs + MOBILE_TOKEN_TTL_MS;
+
+  await env.MY_DB.prepare("DELETE FROM mobile_upload_tokens WHERE expires_at < ?").bind(nowMs).run();
+  await env.MY_DB.prepare(
+    `INSERT INTO mobile_upload_tokens (token_hash, device_id, activation_code, expires_at)
+     VALUES (?, ?, ?, ?)`
+  ).bind(tokenHash, device.device_id, device.activation_code, expiresAt).run();
+
+  return jsonResponse(
+    {
+      ok: true,
+      upload_url: `${origin}/pay/${rawToken}`,
+      activation_code: device.activation_code,
+      expires_at: expiresAt
+    },
+    200,
+    true
+  );
+}
+
+async function handlePaymentSubmit(request, env) {
+  const ip = getClientIp(request);
+  if (!(await checkRateLimit(env, `pay:${ip}`, 20, 600))) {
+    return jsonResponse({ ok: false, error: "Too many submissions. Please wait a few minutes." }, 429, true);
+  }
+
+  const body = await readJsonBody(request, 1250000);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload or screenshot too large." }, 400, true);
+
+  const deviceId = cleanStr(body.device_id, 128);
+  const paymentReference = cleanStr(body.payment_reference, 120);
+  const deviceSignatureB64 = cleanStr(body.device_signature, 512);
+  const timestampMs = Number(body.timestamp_ms || 0);
+
+  if (!isValidDeviceId(deviceId)) {
+    return jsonResponse({ ok: false, error: "Valid device_id is required." }, 400, true);
+  }
+  if (!deviceSignatureB64 || !Number.isFinite(timestampMs) || timestampMs <= 0) {
+    return jsonResponse({ ok: false, error: "Device cryptographic ownership proof is required." }, 401, true);
+  }
+  if (Math.abs(Date.now() - timestampMs) > 15 * 60 * 1000) {
+    return jsonResponse({ ok: false, error: "Device clock is out of sync or request expired. Retry." }, 401, true);
+  }
+
+  const device = await env.MY_DB.prepare(
+    "SELECT device_id, activation_code, public_key_spki, status, custom_price FROM devices WHERE device_id = ?"
+  ).bind(deviceId).first();
+  if (!device) {
+    return jsonResponse({ ok: false, error: "Device is not registered yet." }, 404, true);
+  }
+
+  // Strict SmartView v1 signed payload binding device + UTR + timestamp
+  const sigValid = await verifyDeviceSignature(
+    device.public_key_spki,
+    `${deviceId}:sv1:${paymentReference}:${timestampMs}`,
+    deviceSignatureB64
+  );
+  if (!sigValid) {
+    return jsonResponse({ ok: false, error: "Device ownership signature verification failed." }, 401, true);
+  }
+
+  return await processActivationSubmission(env, device, body);
+}
+
+async function handleMobileInfo(url, env) {
+  const token = cleanStr(url.searchParams.get("token"), 128);
+  if (!token || token.length < 32) {
+    return jsonResponse({ ok: false, error: "Invalid upload link." }, 400, true);
+  }
+  const tokenHash = await sha256Hex(token);
+  const nowMs = Date.now();
+  const row = await env.MY_DB.prepare(
+    `SELECT t.device_id, t.activation_code, t.expires_at, d.status, d.custom_price,
+            d.device_model, d.platform
+     FROM mobile_upload_tokens t
+     JOIN devices d ON d.device_id = t.device_id
+     WHERE t.token_hash = ?`
+  ).bind(tokenHash).first();
+
+  if (!row || row.expires_at < nowMs) {
+    return jsonResponse({ ok: false, error: "This upload link has expired. Generate a new QR code on your TV." }, 404, true);
+  }
+
+  const settings = await loadAppSettings(env);
+  return jsonResponse(
+    {
+      ok: true,
+      activation_code: row.activation_code,
+      status: row.status,
+      device_label: row.device_model || row.platform || "SmartView Device",
+      expires_at: row.expires_at,
+      purchase_price: row.custom_price || settings.purchase_price || "",
+      currency: settings.currency || "INR",
+      upi_id: settings.upi_id || DEFAULT_UPI_ID,
+      upi_payee_name: settings.upi_payee_name || DEFAULT_PAYEE_NAME,
+      qr_code_url: settings.qr_code_url || "",
+      payment_instructions: settings.payment_instructions || DEFAULT_INSTRUCTIONS,
+      allow_payment_proof: settings.allow_payment_proof !== 0
+    },
+    200,
+    true
+  );
+}
+
+async function handleMobileSubmit(request, env) {
+  const ip = getClientIp(request);
+  if (!(await checkRateLimit(env, `mobpay:${ip}`, 20, 600))) {
+    return jsonResponse({ ok: false, error: "Too many submissions. Please wait a few minutes." }, 429, true);
+  }
+
+  const body = await readJsonBody(request, 1250000);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload or screenshot too large." }, 400, true);
+
+  const token = cleanStr(body.token, 128);
+  if (!token || token.length < 32) {
+    return jsonResponse({ ok: false, error: "Invalid upload link." }, 400, true);
+  }
+
+  const tokenHash = await sha256Hex(token);
+  const tokenRow = await env.MY_DB.prepare(
+    "SELECT device_id, expires_at FROM mobile_upload_tokens WHERE token_hash = ?"
+  ).bind(tokenHash).first();
+  if (!tokenRow || tokenRow.expires_at < Date.now()) {
+    return jsonResponse({ ok: false, error: "Upload link expired. Please scan a fresh QR code from SmartView." }, 401, true);
+  }
+
+  const device = await env.MY_DB.prepare(
+    "SELECT device_id, activation_code, status, custom_price FROM devices WHERE device_id = ?"
+  ).bind(tokenRow.device_id).first();
+  if (!device) {
+    return jsonResponse({ ok: false, error: "Associated device not found." }, 404, true);
+  }
+
+  return await processActivationSubmission(env, device, body);
+}
+
+async function processActivationSubmission(env, device, body) {
+  const customerName = cleanStr(body.customer_name, 120);
+  const customerContact = cleanStr(body.customer_contact || body.customer_mobile, 120);
+  const customerEmail = cleanStr(body.customer_email, 160);
+  const paymentReference = cleanStr(body.payment_reference, 120);
+  const notes = cleanStr(body.notes || body.customer_message, 500);
+  const screenshotBase64 = typeof body.screenshot_base64 === "string" ? body.screenshot_base64.trim() : "";
+  const screenshotMime = cleanStr(body.screenshot_mime, 40).toLowerCase();
+
+  if (device.status === "ACTIVE") {
+    return jsonResponse({ ok: true, license_status: "ACTIVE", message: "This device is already approved." }, 200, true);
+  }
+  if (device.status === "REVOKED") {
+    return jsonResponse({ ok: false, error: "This device has been blocked/revoked. Contact the owner." }, 403, true);
+  }
+  if (device.status === "SUSPENDED") {
+    return jsonResponse({ ok: false, error: "This device is currently blocked. Contact the owner." }, 403, true);
+  }
+
+  const settings = await loadAppSettings(env);
+  const proofEnabled = settings.allow_payment_proof !== 0;
+
+  if (!proofEnabled && (paymentReference || screenshotBase64)) {
+    return jsonResponse(
+      { ok: false, error: "Payment proof submission is currently disabled by the owner." },
+      403,
+      true
+    );
+  }
+
+  // Validate NONEMPTY payment reference length and duplicates only.
+  // Empty payment reference is explicitly permitted so all optional fields may be blank.
+  if (paymentReference) {
+    if (paymentReference.length < 4 || paymentReference.length > 80) {
+      return jsonResponse(
+        { ok: false, error: "Transaction ID must be 4–80 characters, or leave it empty." },
+        400,
+        true
+      );
+    }
+    const normalizedRef = paymentReference.trim().toUpperCase();
+    const duplicate = await env.MY_DB.prepare(
+      `SELECT id, device_id, status FROM payments
+       WHERE TRIM(payment_reference) != ''
+         AND UPPER(TRIM(payment_reference)) = ?
+         AND status IN ('SUBMITTED', 'APPROVED')
+       LIMIT 1`
+    ).bind(normalizedRef).first();
+
+    if (duplicate) {
+      const msg =
+        duplicate.device_id === device.device_id
+          ? "This transaction ID was already submitted for this device and is awaiting review."
+          : "This transaction ID has already been used for another activation.";
+      return jsonResponse({ ok: false, error: msg }, 409, true);
+    }
+  }
+
+  // Validate optional screenshot attachment (magic bytes + MIME + size cap)
+  let validatedScreenshot = null;
+  if (screenshotBase64) {
+    validatedScreenshot = decodeAndValidateScreenshot(screenshotBase64, screenshotMime);
+    if (validatedScreenshot.error) {
+      return jsonResponse({ ok: false, error: validatedScreenshot.error }, 400, true);
+    }
+  }
+
+  const effectivePriceStr = device.custom_price || settings.purchase_price || "0";
+  const amount = parseFloat(effectivePriceStr) || 0;
+  const currency = settings.currency || "INR";
+  const nowIso = new Date().toISOString();
+
+  // Insert payment submission row (NEVER auto-approves!)
+  const payInsert = await env.MY_DB.prepare(
+    `INSERT INTO payments (
+       device_id, activation_code, customer_name, customer_contact, customer_email,
+       payment_method, payment_reference, amount, currency, notes, status,
+       created_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, 'UPI', ?, ?, ?, ?, 'SUBMITTED', ?, ?)`
+  ).bind(
+    device.device_id,
+    device.activation_code,
+    customerName,
+    customerContact,
+    customerEmail,
+    paymentReference,
+    amount,
+    currency,
+    notes,
+    nowIso,
+    nowIso
+  ).run();
+
+  const paymentId = payInsert?.meta?.last_row_id || null;
+  let screenshotId = null;
+
+  if (validatedScreenshot && paymentId) {
+    const ssInsert = await env.MY_DB.prepare(
+      `INSERT INTO payment_screenshots (device_id, payment_id, mime_type, file_size, data, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    ).bind(
+      device.device_id,
+      paymentId,
+      validatedScreenshot.mime,
+      validatedScreenshot.bytes.byteLength,
+      validatedScreenshot.bytes,
+      nowIso
+    ).run();
+    screenshotId = ssInsert?.meta?.last_row_id || null;
+    if (screenshotId) {
+      await env.MY_DB.prepare("UPDATE payments SET screenshot_id = ? WHERE id = ?")
+        .bind(screenshotId, paymentId)
+        .run();
+    }
+  }
+
+  await env.MY_DB.prepare(
+    `UPDATE devices
+     SET status = 'PAYMENT_SUBMITTED',
+         status_reason = 'Activation request received. Awaiting owner approval.',
+         customer_name = COALESCE(NULLIF(?, ''), customer_name),
+         customer_contact = COALESCE(NULLIF(?, ''), customer_contact),
+         customer_email = COALESCE(NULLIF(?, ''), customer_email),
+         notes = COALESCE(NULLIF(?, ''), notes),
+         updated_at = ?
+     WHERE device_id = ?`
+  ).bind(customerName, customerContact, customerEmail, notes, nowIso, device.device_id).run();
+
+  return jsonResponse(
+    {
+      ok: true,
+      license_status: "PAYMENT_SUBMITTED",
+      activation_code: device.activation_code,
+      payment_id: paymentId,
+      screenshot_attached: Boolean(screenshotId),
+      message: "Activation request submitted. SmartView will unlock automatically once approved by the owner."
+    },
+    200,
+    true
+  );
+}
+
+function decodeAndValidateScreenshot(rawInput, declaredMime) {
+  let b64 = rawInput;
+  let mime = declaredMime;
+  const dataUrlMatch = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([\s\S]+)$/i.exec(rawInput);
+  if (dataUrlMatch) {
+    mime = dataUrlMatch[1].toLowerCase() === "image/jpg" ? "image/jpeg" : dataUrlMatch[1].toLowerCase();
+    b64 = dataUrlMatch[2].replace(/\s+/g, "");
+  } else {
+    if (mime === "image/jpg") mime = "image/jpeg";
+    b64 = rawInput.replace(/\s+/g, "");
+  }
+
+  if (!ALLOWED_SCREENSHOT_MIMES.has(mime)) {
+    return { error: "Only JPG, PNG, and WEBP screenshots are supported." };
+  }
+  if (b64.length > Math.ceil(MAX_SCREENSHOT_BYTES * 1.38) + 64) {
+    return { error: "Screenshot exceeds maximum allowed size (700 KB after compression)." };
+  }
+
+  let bytes;
+  try {
+    bytes = base64ToBytes(b64);
+  } catch (_) {
+    return { error: "Invalid screenshot image encoding." };
+  }
+  if (!bytes || bytes.byteLength < 32 || bytes.byteLength > MAX_SCREENSHOT_BYTES) {
+    return { error: "Screenshot must be between 32 bytes and 700 KB." };
+  }
+
+  // Verify real file magic bytes to prevent disguised uploads
+  const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const isPng =
+    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+    bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a;
+  const isWebp =
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+
+  if (mime === "image/jpeg" && !isJpeg) return { error: "Uploaded file is not a valid JPG image." };
+  if (mime === "image/png" && !isPng) return { error: "Uploaded file is not a valid PNG image." };
+  if (mime === "image/webp" && !isWebp) return { error: "Uploaded file is not a valid WEBP image." };
+
+  return { bytes, mime };
+}
+
+// ============================================================================
+// Owner Admin Authentication (PBKDF2-SHA256 + HttpOnly Cookie + CSRF)
+// ============================================================================
+
+async function isBootstrapRequired(env) {
+  if (String(env.ALLOW_ADMIN_BOOTSTRAP || "").toLowerCase() !== "true") return false;
+  if (env.ADMIN_PASSWORD_HASH) return false;
+  const countRow = await env.MY_DB.prepare("SELECT COUNT(*) AS cnt FROM admin_accounts").first();
+  return !countRow || countRow.cnt === 0;
+}
+
+async function handleAdminMe(request, env) {
+  const bootstrapNeeded = await isBootstrapRequired(env);
+  const auth = await requireAdminSession(request, env, false);
+  if (auth.errorResponse) {
+    return jsonResponse({ ok: true, authenticated: false, bootstrap_required: bootstrapNeeded });
+  }
+  return jsonResponse({
+    ok: true,
+    authenticated: true,
+    bootstrap_required: false,
+    username: auth.session.username,
+    csrf_token: auth.session.csrf_token
+  });
+}
+
+async function handleAdminBootstrap(request, env) {
+  if (!isSameOriginRequest(request)) {
+    return jsonResponse({ ok: false, error: "Invalid request origin." }, 403);
+  }
+  if (!(await isBootstrapRequired(env))) {
+    return jsonResponse({ ok: false, error: "Admin bootstrap is disabled or an owner account is already configured." }, 403);
+  }
+
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+
+  const username = cleanStr(body.username, 64);
+  const password = typeof body.password === "string" ? body.password : "";
+  if (username.length < 3 || password.length < 10) {
+    return jsonResponse({ ok: false, error: "Username (3+ chars) and strong password (10+ chars) are required." }, 400);
+  }
+
+  const passwordHash = await hashPasswordPbkdf2(password);
+  const nowIso = new Date().toISOString();
+
+  const res = await env.MY_DB.prepare(
+    `INSERT INTO admin_accounts (username, password_hash, role, is_active, created_at, updated_at)
+     SELECT ?, ?, 'OWNER', 1, ?, ?
+     WHERE NOT EXISTS (SELECT 1 FROM admin_accounts)`
+  ).bind(username, passwordHash, nowIso, nowIso).run();
+
+  if (!res.meta || res.meta.changes !== 1) {
+    return jsonResponse({ ok: false, error: "Admin account already exists." }, 409);
+  }
+
+  await writeAuditLog(env, username, "ADMIN_BOOTSTRAP", "", "", "Initial owner account created", getClientIp(request));
+  return await createAdminSessionResponse(request, env, username);
+}
+
+async function handleAdminLogin(request, env) {
+  if (!isSameOriginRequest(request)) {
+    return jsonResponse({ ok: false, error: "Invalid request origin." }, 403);
+  }
+  const ip = getClientIp(request);
+  if (!(await checkRateLimit(env, `admin_login:${ip}`, 10, 600))) {
+    return jsonResponse({ ok: false, error: "Too many login attempts. Wait 10 minutes." }, 429);
+  }
+
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+
+  const username = cleanStr(body.username, 64);
+  const password = typeof body.password === "string" ? body.password : "";
+  if (!username || !password) {
+    return jsonResponse({ ok: false, error: "Username and password are required." }, 400);
+  }
+
+  let valid = false;
+  if (env.ADMIN_PASSWORD_HASH) {
+    const expectedUser = (env.ADMIN_USERNAME || "admin").trim();
+    if (constantTimeEqual(username, expectedUser)) {
+      valid = await verifyPasswordPbkdf2(password, env.ADMIN_PASSWORD_HASH);
+    }
+  } else {
+    const acct = await env.MY_DB.prepare(
+      "SELECT username, password_hash, is_active FROM admin_accounts WHERE username = ?"
+    ).bind(username).first();
+    if (acct && acct.is_active === 1) {
+      valid = await verifyPasswordPbkdf2(password, acct.password_hash);
+    }
+  }
+
+  if (!valid) {
+    await writeAuditLog(env, username, "ADMIN_LOGIN_FAILED", "", "", "Invalid credentials", ip);
+    return jsonResponse({ ok: false, error: "Invalid username or password." }, 401);
+  }
+
+  await writeAuditLog(env, username, "ADMIN_LOGIN", "", "", "Owner logged in", ip);
+  return await createAdminSessionResponse(request, env, username);
+}
+
+async function createAdminSessionResponse(request, env, username) {
+  const sessionToken = randomHex(32);
+  const sessionHash = await sha256Hex(sessionToken);
+  const csrfToken = randomHex(24);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expiresAt = nowSec + SESSION_TTL_SEC;
+  const ip = getClientIp(request);
+  const ua = (request.headers.get("User-Agent") || "").slice(0, 180);
+
+  await env.MY_DB.prepare("DELETE FROM admin_sessions WHERE expires_at < ?").bind(nowSec).run();
+  await env.MY_DB.prepare(
+    `INSERT INTO admin_sessions (session_token_hash, csrf_token, username, ip_address, user_agent, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).bind(sessionHash, csrfToken, username, ip, ua, expiresAt).run();
+
+  const headers = baseSecurityHeaders("application/json; charset=utf-8");
+  headers.set(
+    "Set-Cookie",
+    `${SESSION_COOKIE_NAME}=${sessionToken}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_SEC}`
+  );
+  return new Response(
+    JSON.stringify({ ok: true, authenticated: true, username, csrf_token: csrfToken }),
+    { status: 200, headers }
+  );
+}
+
+async function handleAdminLogout(request, env) {
+  const token = getCookie(request, SESSION_COOKIE_NAME);
+  if (token) {
+    const tokenHash = await sha256Hex(token);
+    await env.MY_DB.prepare("DELETE FROM admin_sessions WHERE session_token_hash = ?").bind(tokenHash).run();
+  }
+  const headers = baseSecurityHeaders("application/json; charset=utf-8");
+  headers.set(
+    "Set-Cookie",
+    `${SESSION_COOKIE_NAME}=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0`
+  );
+  return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
+}
+
+async function requireAdminSession(request, env, requireCsrf) {
+  const token = getCookie(request, SESSION_COOKIE_NAME);
+  if (!token) {
+    return { errorResponse: jsonResponse({ ok: false, error: "Authentication required." }, 401) };
+  }
+  const tokenHash = await sha256Hex(token);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const sess = await env.MY_DB.prepare(
+    "SELECT username, csrf_token, expires_at FROM admin_sessions WHERE session_token_hash = ?"
+  ).bind(tokenHash).first();
+
+  if (!sess || sess.expires_at < nowSec) {
+    return { errorResponse: jsonResponse({ ok: false, error: "Session expired. Please sign in again." }, 401) };
+  }
+
+  if (requireCsrf) {
+    if (!isSameOriginRequest(request)) {
+      return { errorResponse: jsonResponse({ ok: false, error: "Cross-origin admin request blocked." }, 403) };
+    }
+    const headerCsrf = request.headers.get("X-CSRF-Token") || "";
+    if (!constantTimeEqual(headerCsrf, sess.csrf_token)) {
+      return { errorResponse: jsonResponse({ ok: false, error: "Invalid CSRF token." }, 403) };
+    }
+  }
+
+  return { session: sess };
+}
+
+// ============================================================================
+// Protected Owner Admin API Endpoints
+// ============================================================================
+
+async function handleAdminDashboard(env) {
+  const nowIso = new Date().toISOString();
+  const stats = await env.MY_DB.prepare(
+    `SELECT
+       COUNT(*) AS total_devices,
+       SUM(CASE WHEN d.status = 'ACTIVE' AND (l.is_lifetime = 1 OR l.expires_at IS NULL OR l.expires_at > ?) THEN 1 ELSE 0 END) AS active_devices,
+       SUM(CASE WHEN d.status IN ('PAYMENT_SUBMITTED', 'PENDING_PAYMENT') THEN 1 ELSE 0 END) AS pending_devices,
+       SUM(CASE WHEN d.status = 'PAYMENT_SUBMITTED' THEN 1 ELSE 0 END) AS pending_review,
+       SUM(CASE WHEN d.status IN ('SUSPENDED', 'REVOKED') THEN 1 ELSE 0 END) AS blocked_devices,
+       SUM(CASE WHEN d.status = 'ACTIVE' AND l.is_lifetime = 0 AND l.expires_at IS NOT NULL AND l.expires_at <= ? THEN 1 ELSE 0 END) AS expired_devices,
+       SUM(CASE WHEN d.status = 'REJECTED' THEN 1 ELSE 0 END) AS rejected_devices
+     FROM devices d
+     LEFT JOIN licenses l ON l.active_device_id = d.device_id`
+  ).bind(nowIso, nowIso).first();
+
+  const payStats = await env.MY_DB.prepare(
+    `SELECT COUNT(*) AS total_submissions,
+            COALESCE(SUM(CASE WHEN status = 'APPROVED' THEN amount ELSE 0 END), 0) AS approved_payment_sum
+     FROM payments`
+  ).first();
+
+  const rev = await env.MY_DB.prepare(
+    `SELECT
+       COALESCE(SUM(CASE WHEN license_type = 'PAID_ONE_TIME' THEN amount_paid ELSE 0 END), 0) AS total_revenue,
+       SUM(CASE WHEN license_type = 'COMPLIMENTARY' THEN 1 ELSE 0 END) AS complimentary_count,
+       COUNT(*) AS total_licenses
+     FROM licenses`
+  ).first();
+
+  const settings = await loadAppSettings(env);
+
+  return jsonResponse({
+    ok: true,
+    summary: {
+      total_devices: stats?.total_devices || 0,
+      pending_devices: stats?.pending_devices || 0,
+      pending_review: stats?.pending_review || 0,
+      active_devices: stats?.active_devices || 0,
+      blocked_devices: stats?.blocked_devices || 0,
+      expired_devices: stats?.expired_devices || 0,
+      rejected_devices: stats?.rejected_devices || 0,
+      payment_submissions: payStats?.total_submissions || 0,
+      complimentary_count: rev?.complimentary_count || 0,
+      total_licenses: rev?.total_licenses || 0,
+      total_revenue: Math.max(rev?.total_revenue || 0, payStats?.approved_payment_sum || 0),
+      currency: settings.currency || "INR"
+    },
+    settings
+  });
+}
+
+async function handleAdminDevices(url, env) {
+  const q = (url.searchParams.get("q") || "").trim().toLowerCase();
+  const statusFilter = (url.searchParams.get("status") || "ALL").trim().toUpperCase();
+  const format = (url.searchParams.get("format") || "json").trim().toLowerCase();
+  const nowIso = new Date().toISOString();
+
+  let sql = `
+    SELECT
+      d.device_id, d.activation_code, d.device_name, d.device_model,
+      d.android_version, d.app_version, d.platform, d.status, d.status_reason,
+      d.customer_name, d.customer_contact, d.customer_email, d.custom_price,
+      d.notes, d.last_verified_at, d.created_at, d.updated_at,
+      l.license_key, l.status AS license_status, l.license_type, l.amount_paid,
+      l.currency AS license_currency, l.complimentary_reason, l.approved_at,
+      l.expires_at, l.is_lifetime,
+      (SELECT p.id FROM payments p WHERE p.device_id = d.device_id ORDER BY p.id DESC LIMIT 1) AS latest_payment_id,
+      (SELECT p.payment_reference FROM payments p WHERE p.device_id = d.device_id ORDER BY p.id DESC LIMIT 1) AS latest_payment_ref,
+      (SELECT p.status FROM payments p WHERE p.device_id = d.device_id ORDER BY p.id DESC LIMIT 1) AS latest_payment_status,
+      (SELECT p.screenshot_id FROM payments p WHERE p.device_id = d.device_id AND p.screenshot_id IS NOT NULL ORDER BY p.id DESC LIMIT 1) AS latest_screenshot_id
+    FROM devices d
+    LEFT JOIN licenses l ON l.active_device_id = d.device_id
+    WHERE 1=1
+  `;
+  const binds = [];
+
+  if (statusFilter === "EXPIRED") {
+    sql += " AND d.status = 'ACTIVE' AND l.is_lifetime = 0 AND l.expires_at IS NOT NULL AND l.expires_at <= ?";
+    binds.push(nowIso);
+  } else if (statusFilter === "ACTIVE") {
+    sql += " AND d.status = 'ACTIVE' AND (l.is_lifetime = 1 OR l.expires_at IS NULL OR l.expires_at > ?)";
+    binds.push(nowIso);
+  } else if (statusFilter === "BLOCKED") {
+    sql += " AND d.status IN ('SUSPENDED', 'REVOKED')";
+  } else if (statusFilter === "PENDING") {
+    sql += " AND d.status IN ('PENDING_PAYMENT', 'PAYMENT_SUBMITTED')";
+  } else if (statusFilter && statusFilter !== "ALL") {
+    sql += " AND d.status = ?";
+    binds.push(statusFilter);
+  }
+
+  if (q) {
+    const like = `%${q}%`;
+    sql += ` AND (
+      LOWER(d.device_id) LIKE ? OR
+      LOWER(d.activation_code) LIKE ? OR
+      LOWER(d.customer_name) LIKE ? OR
+      LOWER(d.customer_contact) LIKE ? OR
+      LOWER(d.customer_email) LIKE ? OR
+      LOWER(d.device_model) LIKE ? OR
+      LOWER(d.platform) LIKE ? OR
+      EXISTS (SELECT 1 FROM payments p2 WHERE p2.device_id = d.device_id AND LOWER(p2.payment_reference) LIKE ?)
+    )`;
+    binds.push(like, like, like, like, like, like, like, like);
+  }
+  sql += " ORDER BY d.updated_at DESC LIMIT 300";
+
+  const rows = (await env.MY_DB.prepare(sql).bind(...binds).all()).results || [];
+
+  // Derive display effective_status for expired licenses
+  const enriched = rows.map((r) => {
+    const expired = r.status === "ACTIVE" && r.is_lifetime === 0 && r.expires_at && r.expires_at <= nowIso;
+    return { ...r, effective_status: expired ? "EXPIRED" : r.status };
+  });
+
+  if (format === "csv") {
+    const header = [
+      "activation_code", "device_id", "platform", "effective_status", "customer_name",
+      "customer_contact", "customer_email", "custom_price", "device_model", "app_version",
+      "license_key", "license_type", "is_lifetime", "expires_at", "amount_paid",
+      "latest_payment_ref", "last_verified_at", "created_at"
+    ];
+    const lines = [header.join(",")];
+    for (const r of enriched) {
+      lines.push(header.map((col) => csvEscape(r[col])).join(","));
+    }
+    const headers = baseSecurityHeaders("text/csv; charset=utf-8");
+    headers.set("Content-Disposition", 'attachment; filename="smartview_devices.csv"');
+    return new Response(lines.join("\n"), { status: 200, headers });
+  }
+
+  return jsonResponse({ ok: true, devices: enriched });
+}
+
+async function handleAdminPayments(url, env) {
+  const limit = Math.min(Math.max(parseInt(url.searchParams.get("limit") || "200", 10) || 200, 1), 500);
+  const rows = (
+    await env.MY_DB.prepare(
+      `SELECT p.id, p.device_id, p.activation_code, p.customer_name, p.customer_contact,
+              p.customer_email, p.payment_method, p.payment_reference, p.amount, p.currency,
+              p.notes, p.status, p.screenshot_id, p.reviewed_by, p.review_reason,
+              p.reviewed_at, p.created_at, d.platform, d.device_model
+       FROM payments p
+       LEFT JOIN devices d ON d.device_id = p.device_id
+       ORDER BY p.id DESC LIMIT ?`
+    ).bind(limit).all()
+  ).results || [];
+  return jsonResponse({ ok: true, payments: rows });
+}
+
+async function handleAdminPaymentScreenshot(idStr, env) {
+  const id = parseInt(idStr, 10);
+  if (!Number.isFinite(id) || id <= 0) {
+    return jsonResponse({ ok: false, error: "Invalid screenshot id." }, 400);
+  }
+  const row = await env.MY_DB.prepare(
+    "SELECT mime_type, data FROM payment_screenshots WHERE id = ?"
+  ).bind(id).first();
+  if (!row || !row.data) {
+    return jsonResponse({ ok: false, error: "Screenshot not found." }, 404);
+  }
+  const raw = row.data;
+  const bytes =
+    raw instanceof Uint8Array
+      ? raw
+      : raw instanceof ArrayBuffer
+        ? new Uint8Array(raw)
+        : Array.isArray(raw)
+          ? new Uint8Array(raw)
+          : new Uint8Array(0);
+
+  const headers = baseSecurityHeaders(row.mime_type || "application/octet-stream");
+  headers.set("Content-Disposition", `inline; filename="smartview-proof-${id}"`);
+  return new Response(bytes, { status: 200, headers });
+}
+
+async function handleAdminDeviceApprove(request, env, session) {
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+
+  const deviceId = cleanStr(body.device_id, 128);
+  const isComplimentary = Boolean(body.complimentary);
+  const reason = cleanStr(body.reason, 300);
+  const isLifetime = body.is_lifetime !== false && !body.expires_at;
+  const expiresAtRaw = cleanStr(body.expires_at, 64);
+
+  if (!deviceId) return jsonResponse({ ok: false, error: "device_id is required." }, 400);
+
+  let expiresAtIso = null;
+  if (!isLifetime && expiresAtRaw) {
+    const parsedMs = Date.parse(expiresAtRaw);
+    if (!Number.isFinite(parsedMs) || parsedMs <= Date.now()) {
+      return jsonResponse({ ok: false, error: "Custom expiry date must be a valid future date/time." }, 400);
+    }
+    expiresAtIso = new Date(parsedMs).toISOString();
+  }
+
+  const device = await env.MY_DB.prepare("SELECT * FROM devices WHERE device_id = ?").bind(deviceId).first();
+  if (!device) return jsonResponse({ ok: false, error: "Device not found." }, 404);
+
+  // Check duplicate nonempty UTR across other approved devices
+  if (!isComplimentary) {
+    const latestSubmitted = await env.MY_DB.prepare(
+      `SELECT id, payment_reference FROM payments
+       WHERE device_id = ? AND status = 'SUBMITTED' AND TRIM(payment_reference) != ''
+       ORDER BY id DESC LIMIT 1`
+    ).bind(deviceId).first();
+
+    if (latestSubmitted?.payment_reference) {
+      const reusedElsewhere = await env.MY_DB.prepare(
+        `SELECT id, device_id FROM payments
+         WHERE TRIM(payment_reference) != ''
+           AND UPPER(TRIM(payment_reference)) = ?
+           AND status = 'APPROVED'
+           AND device_id != ?
+         LIMIT 1`
+      ).bind(latestSubmitted.payment_reference.trim().toUpperCase(), deviceId).first();
+      if (reusedElsewhere) {
+        return jsonResponse({
+          ok: false,
+          error: `Duplicate UTR detected: "${latestSubmitted.payment_reference}" was already approved for another device.`
+        }, 409);
+      }
+    }
+  }
+
+  const settings = await loadAppSettings(env);
+  const defaultPrice = parseFloat(device.custom_price || settings.purchase_price || "0") || 0;
+  const parsedAmount =
+    body.amount_paid !== undefined && body.amount_paid !== ""
+      ? parseFloat(body.amount_paid) || 0
+      : isComplimentary
+        ? 0
+        : defaultPrice;
+  const currency = cleanStr(body.currency, 12) || settings.currency || "INR";
+  const licenseType = isComplimentary ? "COMPLIMENTARY" : "PAID_ONE_TIME";
+  const finalReason = reason || (isComplimentary ? "Free activation by owner" : "Approved by owner");
+  const nowIso = new Date().toISOString();
+
+  const existingLicense = await env.MY_DB.prepare(
+    "SELECT id, license_key FROM licenses WHERE active_device_id = ? ORDER BY id DESC LIMIT 1"
+  ).bind(deviceId).first();
+
+  const licenseKey = existingLicense?.license_key || `SVL-${randomCode(4)}-${randomCode(4)}-${randomCode(4)}`;
+  const statements = [];
+
+  if (existingLicense) {
+    statements.push(
+      env.MY_DB.prepare(
+        `UPDATE licenses
+         SET status = 'ACTIVE', license_type = ?, amount_paid = ?, currency = ?,
+             complimentary_reason = ?, approved_by = ?, approved_at = ?,
+             expires_at = ?, is_lifetime = ?, status_reason = ?, updated_at = ?
+         WHERE id = ?`
+      ).bind(
+        licenseType, parsedAmount, currency,
+        isComplimentary ? finalReason : "",
+        session.username, nowIso,
+        expiresAtIso, expiresAtIso ? 0 : 1,
+        finalReason, nowIso, existingLicense.id
+      )
+    );
+  } else {
+    statements.push(
+      env.MY_DB.prepare(
+        `INSERT INTO licenses (
+           license_key, active_device_id, status, license_type, amount_paid, currency,
+           complimentary_reason, approved_by, approved_at, expires_at, is_lifetime,
+           status_reason, created_at, updated_at
+         ) VALUES (?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(
+        licenseKey, deviceId, licenseType, parsedAmount, currency,
+        isComplimentary ? finalReason : "",
+        session.username, nowIso, expiresAtIso, expiresAtIso ? 0 : 1,
+        finalReason, nowIso, nowIso
+      )
+    );
+  }
+
+  statements.push(
+    env.MY_DB.prepare(
+      "UPDATE devices SET status = 'ACTIVE', status_reason = ?, updated_at = ? WHERE device_id = ?"
+    ).bind(
+      isComplimentary ? `Free activation: ${finalReason}` : "Approved by owner",
+      nowIso,
+      deviceId
+    )
+  );
+
+  statements.push(
+    env.MY_DB.prepare(
+      `UPDATE payments
+       SET status = 'APPROVED', reviewed_by = ?, review_reason = ?, reviewed_at = ?, updated_at = ?
+       WHERE device_id = ? AND status = 'SUBMITTED'`
+    ).bind(session.username, finalReason, nowIso, nowIso, deviceId)
+  );
+
+  await env.MY_DB.batch(statements);
+  await writeAuditLog(
+    env,
+    session.username,
+    isComplimentary ? "DEVICE_APPROVED_FREE" : "DEVICE_APPROVED",
+    deviceId,
+    licenseKey,
+    `${expiresAtIso ? "Expires " + expiresAtIso : "Lifetime"} · ${finalReason} · ${parsedAmount} ${currency}`,
+    getClientIp(request)
+  );
+
+  return jsonResponse({
+    ok: true,
+    device_id: deviceId,
+    license_key: licenseKey,
+    status: "ACTIVE",
+    is_lifetime: !expiresAtIso,
+    expires_at: expiresAtIso
+  });
+}
+
+async function handleAdminDeviceExtend(request, env, session) {
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+
+  const deviceId = cleanStr(body.device_id, 128);
+  const isLifetime = Boolean(body.is_lifetime);
+  const expiresAtRaw = cleanStr(body.expires_at, 64);
+  if (!deviceId) return jsonResponse({ ok: false, error: "device_id is required." }, 400);
+
+  const lic = await env.MY_DB.prepare(
+    "SELECT id, license_key FROM licenses WHERE active_device_id = ? ORDER BY id DESC LIMIT 1"
+  ).bind(deviceId).first();
+  if (!lic) {
+    return jsonResponse({ ok: false, error: "No license exists yet for this device. Use Approve first." }, 404);
+  }
+
+  let expiresAtIso = null;
+  if (!isLifetime) {
+    const parsedMs = Date.parse(expiresAtRaw);
+    if (!Number.isFinite(parsedMs) || parsedMs <= Date.now()) {
+      return jsonResponse({ ok: false, error: "Please provide a valid future expiry date." }, 400);
+    }
+    expiresAtIso = new Date(parsedMs).toISOString();
+  }
+
+  const nowIso = new Date().toISOString();
+  const note = expiresAtIso ? `Extended until ${expiresAtIso.slice(0, 10)}` : "Converted to lifetime license";
+  await env.MY_DB.batch([
+    env.MY_DB.prepare(
+      `UPDATE licenses
+       SET status = 'ACTIVE', expires_at = ?, is_lifetime = ?, status_reason = ?, updated_at = ?
+       WHERE id = ?`
+    ).bind(expiresAtIso, isLifetime ? 1 : 0, note, nowIso, lic.id),
+    env.MY_DB.prepare(
+      "UPDATE devices SET status = 'ACTIVE', status_reason = ?, updated_at = ? WHERE device_id = ?"
+    ).bind(note, nowIso, deviceId)
+  ]);
+
+  await writeAuditLog(env, session.username, "LICENSE_EXTENDED", deviceId, lic.license_key, note, getClientIp(request));
+  return jsonResponse({ ok: true, device_id: deviceId, is_lifetime: isLifetime, expires_at: expiresAtIso });
+}
+
+async function handleAdminDevicePrice(request, env, session) {
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+
+  const deviceId = cleanStr(body.device_id, 128);
+  const customPrice = cleanStr(body.custom_price, 32);
+  if (!deviceId) return jsonResponse({ ok: false, error: "device_id is required." }, 400);
+
+  const nowIso = new Date().toISOString();
+  await env.MY_DB.prepare(
+    "UPDATE devices SET custom_price = ?, updated_at = ? WHERE device_id = ?"
+  ).bind(customPrice, nowIso, deviceId).run();
+
+  await writeAuditLog(
+    env,
+    session.username,
+    "DEVICE_PRICE_UPDATED",
+    deviceId,
+    "",
+    customPrice ? `Custom price set to ${customPrice}` : "Cleared custom price (uses default)",
+    getClientIp(request)
+  );
+  return jsonResponse({ ok: true, device_id: deviceId, custom_price: customPrice });
+}
+
+async function handleAdminDeviceReject(request, env, session) {
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+
+  const deviceId = cleanStr(body.device_id, 128);
+  const reason = cleanStr(body.reason, 300) || "Activation request rejected by owner.";
+  if (!deviceId) return jsonResponse({ ok: false, error: "device_id is required." }, 400);
+
+  const nowIso = new Date().toISOString();
+  await env.MY_DB.batch([
+    env.MY_DB.prepare(
+      "UPDATE devices SET status = 'REJECTED', status_reason = ?, updated_at = ? WHERE device_id = ?"
+    ).bind(reason, nowIso, deviceId),
+    env.MY_DB.prepare(
+      `UPDATE payments
+       SET status = 'REJECTED', reviewed_by = ?, review_reason = ?, reviewed_at = ?, updated_at = ?
+       WHERE device_id = ? AND status = 'SUBMITTED'`
+    ).bind(session.username, reason, nowIso, nowIso, deviceId)
+  ]);
+
+  await writeAuditLog(env, session.username, "PAYMENT_REJECTED", deviceId, "", reason, getClientIp(request));
+  return jsonResponse({ ok: true, device_id: deviceId, status: "REJECTED" });
+}
+
+async function handleAdminDeviceSuspend(request, env, session) {
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+
+  const deviceId = cleanStr(body.device_id, 128);
+  const reason = cleanStr(body.reason, 300) || "Device blocked by owner.";
+  if (!deviceId) return jsonResponse({ ok: false, error: "device_id is required." }, 400);
+
+  const nowIso = new Date().toISOString();
+  await env.MY_DB.batch([
+    env.MY_DB.prepare(
+      "UPDATE devices SET status = 'SUSPENDED', status_reason = ?, updated_at = ? WHERE device_id = ?"
+    ).bind(reason, nowIso, deviceId),
+    env.MY_DB.prepare(
+      "UPDATE licenses SET status = 'SUSPENDED', suspended_at = ?, status_reason = ?, updated_at = ? WHERE active_device_id = ?"
+    ).bind(nowIso, reason, nowIso, deviceId)
+  ]);
+
+  await writeAuditLog(env, session.username, "DEVICE_BLOCKED", deviceId, "", reason, getClientIp(request));
+  return jsonResponse({ ok: true, device_id: deviceId, status: "SUSPENDED" });
+}
+
+async function handleAdminDeviceReactivate(request, env, session) {
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+
+  const deviceId = cleanStr(body.device_id, 128);
+  const reason = cleanStr(body.reason, 300) || "Device unblocked by owner.";
+  if (!deviceId) return jsonResponse({ ok: false, error: "device_id is required." }, 400);
+
+  const lic = await env.MY_DB.prepare(
+    "SELECT id, license_key FROM licenses WHERE active_device_id = ? ORDER BY id DESC LIMIT 1"
+  ).bind(deviceId).first();
+  if (!lic) {
+    return jsonResponse({ ok: false, error: "No license exists for this device. Use Approve instead." }, 404);
+  }
+
+  const nowIso = new Date().toISOString();
+  await env.MY_DB.batch([
+    env.MY_DB.prepare(
+      "UPDATE licenses SET status = 'ACTIVE', status_reason = ?, updated_at = ? WHERE id = ?"
+    ).bind(reason, nowIso, lic.id),
+    env.MY_DB.prepare(
+      "UPDATE devices SET status = 'ACTIVE', status_reason = ?, updated_at = ? WHERE device_id = ?"
+    ).bind(reason, nowIso, deviceId)
+  ]);
+
+  await writeAuditLog(env, session.username, "DEVICE_UNBLOCKED", deviceId, lic.license_key, reason, getClientIp(request));
+  return jsonResponse({ ok: true, device_id: deviceId, status: "ACTIVE" });
+}
+
+async function handleAdminDeviceRevoke(request, env, session) {
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+
+  const deviceId = cleanStr(body.device_id, 128);
+  const reason = cleanStr(body.reason, 300) || "License permanently revoked by owner.";
+  if (!deviceId) return jsonResponse({ ok: false, error: "device_id is required." }, 400);
+
+  const nowIso = new Date().toISOString();
+  await env.MY_DB.batch([
+    env.MY_DB.prepare(
+      "UPDATE devices SET status = 'REVOKED', status_reason = ?, updated_at = ? WHERE device_id = ?"
+    ).bind(reason, nowIso, deviceId),
+    env.MY_DB.prepare(
+      "UPDATE licenses SET status = 'REVOKED', revoked_at = ?, status_reason = ?, updated_at = ? WHERE active_device_id = ?"
+    ).bind(nowIso, reason, nowIso, deviceId)
+  ]);
+
+  await writeAuditLog(env, session.username, "DEVICE_REVOKED", deviceId, "", reason, getClientIp(request));
+  return jsonResponse({ ok: true, device_id: deviceId, status: "REVOKED" });
+}
+
+async function handleAdminDeviceDelete(request, env, session) {
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+
+  const deviceId = cleanStr(body.device_id, 128);
+  if (!deviceId) return jsonResponse({ ok: false, error: "device_id is required." }, 400);
+
+  const dev = await env.MY_DB.prepare(
+    "SELECT device_id, activation_code FROM devices WHERE device_id = ?"
+  ).bind(deviceId).first();
+  if (!dev) return jsonResponse({ ok: false, error: "Device not found." }, 404);
+
+  await env.MY_DB.batch([
+    env.MY_DB.prepare("DELETE FROM mobile_upload_tokens WHERE device_id = ?").bind(deviceId),
+    env.MY_DB.prepare("DELETE FROM payment_screenshots WHERE device_id = ?").bind(deviceId),
+    env.MY_DB.prepare("DELETE FROM payments WHERE device_id = ?").bind(deviceId),
+    env.MY_DB.prepare("DELETE FROM device_challenges WHERE device_id = ?").bind(deviceId),
+    env.MY_DB.prepare("DELETE FROM licenses WHERE active_device_id = ?").bind(deviceId),
+    env.MY_DB.prepare("DELETE FROM devices WHERE device_id = ?").bind(deviceId)
+  ]);
+
+  await writeAuditLog(
+    env,
+    session.username,
+    "DEVICE_DELETED",
+    deviceId,
+    "",
+    `Deleted device ${dev.activation_code} and associated records`,
+    getClientIp(request)
+  );
+  return jsonResponse({ ok: true, deleted_device_id: deviceId });
+}
+
+async function handleAdminDeviceTransfer(request, env, session) {
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+
+  const fromDeviceId = cleanStr(body.from_device_id, 128);
+  const toIdentifier = cleanStr(body.to_device_id_or_code, 128);
+  const reason = cleanStr(body.reason, 300) || "Customer hardware replacement transfer";
+
+  if (!fromDeviceId || !toIdentifier) {
+    return jsonResponse({ ok: false, error: "from_device_id and target device ID or SV-XXXX-XXXX code are required." }, 400);
+  }
+  if (/^ULTRA-/i.test(toIdentifier)) {
+    return jsonResponse({ ok: false, error: "Legacy ULTRA- activation codes are invalid. Use a SmartView SV- code." }, 400);
+  }
+
+  const lic = await env.MY_DB.prepare(
+    "SELECT id, license_key, status FROM licenses WHERE active_device_id = ? AND status IN ('ACTIVE', 'SUSPENDED') ORDER BY id DESC LIMIT 1"
+  ).bind(fromDeviceId).first();
+  if (!lic) {
+    return jsonResponse({ ok: false, error: "No transferable license found on the source device." }, 404);
+  }
+
+  const target = await env.MY_DB.prepare(
+    "SELECT device_id, activation_code, status FROM devices WHERE device_id = ? OR UPPER(activation_code) = UPPER(?)"
+  ).bind(toIdentifier, toIdentifier).first();
+  if (!target) {
+    return jsonResponse({ ok: false, error: "Target device not found. Open SmartView on the new device first." }, 404);
+  }
+  if (target.device_id === fromDeviceId) {
+    return jsonResponse({ ok: false, error: "Target device must be different from the current device." }, 400);
+  }
+
+  const targetExistingLic = await env.MY_DB.prepare(
+    "SELECT id FROM licenses WHERE active_device_id = ? AND status = 'ACTIVE'"
+  ).bind(target.device_id).first();
+  if (targetExistingLic) {
+    return jsonResponse({ ok: false, error: "Target device already has an active license." }, 409);
+  }
+
+  const nowIso = new Date().toISOString();
+  await env.MY_DB.batch([
+    env.MY_DB.prepare(
+      `UPDATE devices
+       SET status = 'TRANSFER_REQUIRED',
+           status_reason = 'This license was transferred to another device.',
+           updated_at = ?
+       WHERE device_id = ?`
+    ).bind(nowIso, fromDeviceId),
+    env.MY_DB.prepare(
+      `UPDATE licenses
+       SET active_device_id = ?, status = 'ACTIVE', status_reason = ?, updated_at = ?
+       WHERE id = ?`
+    ).bind(target.device_id, `Transferred from ${fromDeviceId}: ${reason}`, nowIso, lic.id),
+    env.MY_DB.prepare(
+      "UPDATE devices SET status = 'ACTIVE', status_reason = 'License transferred and activated.', updated_at = ? WHERE device_id = ?"
+    ).bind(nowIso, target.device_id),
+    env.MY_DB.prepare(
+      `INSERT INTO device_transfers (license_id, license_key, from_device_id, to_device_id, reason, transferred_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).bind(lic.id, lic.license_key, fromDeviceId, target.device_id, reason, session.username, nowIso)
+  ]);
+
+  await writeAuditLog(
+    env,
+    session.username,
+    "LICENSE_TRANSFERRED",
+    target.device_id,
+    lic.license_key,
+    `From ${fromDeviceId} -> ${target.device_id} (${reason})`,
+    getClientIp(request)
+  );
+  return jsonResponse({
+    ok: true,
+    license_key: lic.license_key,
+    from_device_id: fromDeviceId,
+    to_device_id: target.device_id,
+    status: "ACTIVE"
+  });
+}
+
+async function handleAdminDeviceReset(request, env, session) {
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+
+  const deviceId = cleanStr(body.device_id, 128);
+  const reason = cleanStr(body.reason, 300) || "Reset to pending payment by owner.";
+  if (!deviceId) return jsonResponse({ ok: false, error: "device_id is required." }, 400);
+
+  const nowIso = new Date().toISOString();
+  await env.MY_DB.batch([
+    env.MY_DB.prepare(
+      "UPDATE licenses SET status = 'REVOKED', active_device_id = NULL, status_reason = ?, updated_at = ? WHERE active_device_id = ?"
+    ).bind(reason, nowIso, deviceId),
+    env.MY_DB.prepare(
+      "UPDATE devices SET status = 'PENDING_PAYMENT', status_reason = '', updated_at = ? WHERE device_id = ?"
+    ).bind(nowIso, deviceId)
+  ]);
+
+  await writeAuditLog(env, session.username, "DEVICE_RESET", deviceId, "", reason, getClientIp(request));
+  return jsonResponse({ ok: true, device_id: deviceId, status: "PENDING_PAYMENT" });
+}
+
+async function handleAdminUpdateSettings(request, env, session) {
+  const body = await readJsonBody(request, 180000);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload or QR image too large." }, 400);
+
+  const purchasePrice = cleanStr(body.purchase_price, 32);
+  const currency = cleanStr(body.currency, 12) || "INR";
+  const upiId = cleanStr(body.upi_id, 120);
+  const upiPayeeName = cleanStr(body.upi_payee_name, 120) || DEFAULT_PAYEE_NAME;
+  const qrCodeUrl = cleanStr(body.qr_code_url, 150000);
+  const paymentInstructions = cleanStr(body.payment_instructions, 1200);
+  const allowPaymentProof = body.allow_payment_proof === false ? 0 : 1;
+  const supportContact = cleanStr(body.support_contact, 200) || DEFAULT_SUPPORT;
+  const minSupportedVersion = cleanStr(body.min_supported_version, 32) || "1.0.0";
+  const latestAppVersion = cleanStr(body.latest_app_version, 32) || "1.0.0";
+  const updateMessage = cleanStr(body.update_message, 300);
+  const maintenanceMode = body.maintenance_mode ? 1 : 0;
+  const maintenanceMessage = cleanStr(body.maintenance_message, 300);
+
+  const isValidQr =
+    !qrCodeUrl ||
+    qrCodeUrl.startsWith("https://") ||
+    /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\s]+$/i.test(qrCodeUrl);
+  if (!isValidQr) {
+    return jsonResponse(
+      { ok: false, error: "QR Code must be an https:// URL or a PNG/JPG/WEBP image upload." },
+      400
+    );
+  }
+
+  const nowIso = new Date().toISOString();
+  await env.MY_DB.prepare(
+    `INSERT INTO app_settings (
+       id, purchase_price, currency, upi_id, upi_payee_name, qr_code_url,
+       payment_instructions, allow_payment_proof, support_contact,
+       min_supported_version, latest_app_version, update_message,
+       maintenance_mode, maintenance_message, updated_by, updated_at
+     ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       purchase_price = excluded.purchase_price,
+       currency = excluded.currency,
+       upi_id = excluded.upi_id,
+       upi_payee_name = excluded.upi_payee_name,
+       qr_code_url = excluded.qr_code_url,
+       payment_instructions = excluded.payment_instructions,
+       allow_payment_proof = excluded.allow_payment_proof,
+       support_contact = excluded.support_contact,
+       min_supported_version = excluded.min_supported_version,
+       latest_app_version = excluded.latest_app_version,
+       update_message = excluded.update_message,
+       maintenance_mode = excluded.maintenance_mode,
+       maintenance_message = excluded.maintenance_message,
+       updated_by = excluded.updated_by,
+       updated_at = excluded.updated_at`
+  ).bind(
+    purchasePrice, currency, upiId, upiPayeeName, qrCodeUrl,
+    paymentInstructions, allowPaymentProof, supportContact,
+    minSupportedVersion, latestAppVersion, updateMessage,
+    maintenanceMode, maintenanceMessage, session.username, nowIso
+  ).run();
+
+  await writeAuditLog(
+    env,
+    session.username,
+    "SETTINGS_UPDATED",
+    "",
+    "",
+    `Price=${purchasePrice} ${currency}, Proof=${allowPaymentProof ? "ON" : "OFF"}, Maintenance=${maintenanceMode}`,
+    getClientIp(request)
+  );
+  return jsonResponse({ ok: true, message: "Settings saved." });
+}
+
+async function handleAdminAuditLogs(url, env) {
+  const limit = Math.min(Math.max(parseInt(url.searchParams.get("limit") || "100", 10) || 100, 1), 300);
+  const rows = (
+    await env.MY_DB.prepare(
+      `SELECT id, actor, action, target_device_id, target_license_key, details, ip_address, created_at
+       FROM audit_logs ORDER BY id DESC LIMIT ?`
+    ).bind(limit).all()
+  ).results || [];
+  return jsonResponse({ ok: true, logs: rows });
+}
+
+// ============================================================================
+// Web Crypto Primitives (ECDSA P-256 & PBKDF2-SHA256)
+// ============================================================================
+
+async function importSigningPrivateKey(jwkString) {
+  const jwk = typeof jwkString === "string" ? JSON.parse(jwkString) : jwkString;
+  return await crypto.subtle.importKey(
+    "jwk",
+    jwk,
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["sign"]
+  );
+}
+
+async function signLicensePayload(jwkString, payloadB64) {
+  const privateKey = await importSigningPrivateKey(jwkString);
+  const sigBuf = await crypto.subtle.sign(
+    { name: "ECDSA", hash: "SHA-256" },
+    privateKey,
+    new TextEncoder().encode(payloadB64)
+  );
+  return bytesToBase64Url(new Uint8Array(sigBuf));
+}
+
+async function importDeviceVerifyPublicKey(spkiB64) {
+  return await crypto.subtle.importKey(
+    "spki",
+    base64ToBytes(spkiB64),
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["verify"]
+  );
+}
+
+async function verifyDeviceSignature(spkiB64, message, sigB64) {
+  try {
+    const pubKey = await importDeviceVerifyPublicKey(spkiB64);
+    return await crypto.subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" },
+      pubKey,
+      base64ToBytes(sigB64),
+      new TextEncoder().encode(message)
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
+async function hashPasswordPbkdf2(password) {
+  const iterations = 100000;
+  const salt = new Uint8Array(16);
+  crypto.getRandomValues(salt);
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt, iterations, hash: "SHA-256" },
+    keyMaterial,
+    256
+  );
+  return `pbkdf2_sha256$${iterations}$${bytesToBase64(salt)}$${bytesToBase64(new Uint8Array(bits))}`;
+}
+
+async function verifyPasswordPbkdf2(password, stored) {
+  try {
+    const parts = stored.split("$");
+    if (parts.length !== 4 || parts[0] !== "pbkdf2_sha256") return false;
+    const iterations = parseInt(parts[1], 10);
+    if (!Number.isFinite(iterations) || iterations < 10000 || iterations > 500000) return false;
+    const salt = base64ToBytes(parts[2]);
+    const expected = base64ToBytes(parts[3]);
+    const keyMaterial = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(password),
+      "PBKDF2",
+      false,
+      ["deriveBits"]
+    );
+    const bits = await crypto.subtle.deriveBits(
+      { name: "PBKDF2", salt, iterations, hash: "SHA-256" },
+      keyMaterial,
+      expected.length * 8
+    );
+    return constantTimeEqualBytes(new Uint8Array(bits), expected);
+  } catch (_) {
+    return false;
+  }
+}
+
+async function sha256Hex(str) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// ============================================================================
+// Rate Limiting, Audit Logging & Helpers
+// ============================================================================
+
+async function allocateUniqueActivationCode(env) {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const candidate = `SV-${randomCode(4)}-${randomCode(4)}`;
+    const dup = await env.MY_DB.prepare(
+      "SELECT 1 FROM devices WHERE activation_code = ?"
+    ).bind(candidate).first();
+    if (!dup) return candidate;
+  }
+  return "";
+}
+
+async function checkRateLimit(env, bucketKey, maxHits, windowSec) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const row = await env.MY_DB.prepare(
+    "SELECT hit_count, window_start FROM rate_limits WHERE bucket_key = ?"
+  ).bind(bucketKey).first();
+
+  if (!row || nowSec - row.window_start >= windowSec) {
+    await env.MY_DB.prepare(
+      `INSERT INTO rate_limits (bucket_key, hit_count, window_start)
+       VALUES (?, 1, ?)
+       ON CONFLICT(bucket_key) DO UPDATE SET hit_count = 1, window_start = excluded.window_start`
+    ).bind(bucketKey, nowSec).run();
+    return true;
+  }
+
+  if (row.hit_count >= maxHits) return false;
+  await env.MY_DB.prepare(
+    "UPDATE rate_limits SET hit_count = hit_count + 1 WHERE bucket_key = ?"
+  ).bind(bucketKey).run();
+  return true;
+}
+
+async function writeAuditLog(env, actor, action, deviceId, licenseKey, details, ipAddress) {
+  try {
+    await env.MY_DB.prepare(
+      `INSERT INTO audit_logs (actor, action, target_device_id, target_license_key, details, ip_address)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    ).bind(actor, action, deviceId || "", licenseKey || "", details || "", ipAddress || "").run();
+  } catch (_) {
+    // Non-fatal
+  }
+}
+
+function randomCode(len) {
+  const arr = new Uint8Array(len);
+  crypto.getRandomValues(arr);
+  let out = "";
+  for (let i = 0; i < len; i++) {
+    out += ACTIVATION_ALPHABET[arr[i] % ACTIVATION_ALPHABET.length];
+  }
+  return out;
+}
+
+function randomHex(bytesLen) {
+  const arr = new Uint8Array(bytesLen);
+  crypto.getRandomValues(arr);
+  return Array.from(arr).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function isValidDeviceId(id) {
+  return typeof id === "string" && /^[a-zA-Z0-9._-]{16,128}$/.test(id);
+}
+
+function cleanStr(val, maxLen) {
+  if (typeof val !== "string") return "";
+  return val.trim().slice(0, maxLen);
+}
+
+async function readJsonBody(request, maxBytes) {
+  try {
+    const text = await request.text();
+    if (!text || text.length > maxBytes) return null;
+    return JSON.parse(text);
+  } catch (_) {
+    return null;
+  }
+}
+
+function getClientIp(request) {
+  return request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For") || "unknown";
+}
+
+function getCookie(request, name) {
+  const raw = request.headers.get("Cookie") || "";
+  for (const part of raw.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx > 0 && part.slice(0, idx).trim() === name) {
+      return part.slice(idx + 1).trim();
+    }
+  }
+  return "";
+}
+
+function isSameOriginRequest(request) {
+  const reqUrl = new URL(request.url);
+  const origin = request.headers.get("Origin");
+  if (origin) return origin === reqUrl.origin;
+  const referer = request.headers.get("Referer");
+  if (referer) {
+    try {
+      return new URL(referer).origin === reqUrl.origin;
+    } catch (_) {
+      return false;
+    }
+  }
+  return false;
+}
+
+function constantTimeEqual(a, b) {
+  const ea = new TextEncoder().encode(String(a || ""));
+  const eb = new TextEncoder().encode(String(b || ""));
+  return constantTimeEqualBytes(ea, eb);
+}
+
+function constantTimeEqualBytes(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+function bytesToBase64(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function bytesToBase64Url(bytes) {
+  return bytesToBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function utf8ToBase64Url(str) {
+  return bytesToBase64Url(new TextEncoder().encode(str));
+}
+
+function base64ToBytes(b64) {
+  const norm = b64.replace(/-/g, "+").replace(/_/g, "/");
+  const pad = norm.length % 4 === 0 ? "" : "=".repeat(4 - (norm.length % 4));
+  const bin = atob(norm + pad);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+function csvEscape(val) {
+  const s = String(val === null || val === undefined ? "" : val);
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
+function corsHeaders() {
+  const h = new Headers();
+  h.set("Access-Control-Allow-Origin", "*");
+  h.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  h.set("Access-Control-Allow-Headers", "Content-Type");
+  h.set("Access-Control-Max-Age", "86400");
+  return h;
+}
+
+function baseSecurityHeaders(contentType, includeCors = false) {
+  const h = new Headers();
+  h.set("Content-Type", contentType);
+  h.set("X-Content-Type-Options", "nosniff");
+  h.set("X-Frame-Options", "DENY");
+  h.set("Referrer-Policy", "no-referrer");
+  h.set("Cache-Control", "no-store");
+  h.set(
+    "Content-Security-Policy",
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; form-action 'self'; frame-ancestors 'none';"
+  );
+  if (includeCors) {
+    h.set("Access-Control-Allow-Origin", "*");
+    h.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    h.set("Access-Control-Allow-Headers", "Content-Type");
+  }
+  return h;
+}
+
+function jsonResponse(data, status = 200, includeCors = false) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: baseSecurityHeaders("application/json; charset=utf-8", includeCors)
+  });
+}
+
+function htmlResponse(html, status = 200) {
+  return new Response(html, {
+    status,
+    headers: baseSecurityHeaders("text/html; charset=utf-8", false)
+  });
+}
+
+// ============================================================================
+// Mobile QR Payment Proof Upload Page (/pay/:token) — XSS-Safe DOM
+// ============================================================================
+
+function renderMobileUploadHtml(token) {
+  const safeTokenJson = JSON.stringify(String(token || "").replace(/[^a-f0-9]/gi, ""));
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SmartView — Activation Request</title>
+<style>
+  :root {
+    --bg: #0b1020; --panel: #131b31; --card: #192442; --border: #2a3963;
+    --accent: #3b82f6; --accent2: #7c3aed; --text: #f1f5f9; --muted: #94a3b8;
+    --ok: #22c55e; --err: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); padding: 16px; }
+  .box { max-width: 480px; margin: 0 auto; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 20px; }
+  .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+  .logo { width: 34px; height: 34px; border-radius: 9px; background: linear-gradient(135deg, var(--accent), var(--accent2)); display: flex; align-items: center; justify-content: center; font-weight: 800; }
+  h1 { margin: 0; font-size: 20px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .info { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin: 14px 0; }
+  .code { font-family: ui-monospace, monospace; font-size: 18px; font-weight: 700; letter-spacing: 1px; }
+  .upi-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .qr { display: block; max-width: 190px; max-height: 190px; margin: 10px auto; border-radius: 10px; background: #fff; padding: 6px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
+  input, textarea { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; font-size: 14px; }
+  button { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 9px; padding: 10px 14px; font-size: 14px; font-weight: 600; cursor: pointer; }
+  button.primary { width: 100%; margin-top: 16px; background: linear-gradient(135deg, var(--accent), var(--accent2)); border: 0; }
+  .preview { max-width: 100%; max-height: 220px; border-radius: 10px; border: 1px solid var(--border); margin-top: 8px; display: block; }
+  .hidden { display: none !important; }
+  .msg { margin-top: 12px; padding: 10px 12px; border-radius: 9px; font-size: 13px; }
+  .msg.ok { background: #14532d; border: 1px solid var(--ok); color: #dcfce7; }
+  .msg.err { background: #7f1d1d; border: 1px solid var(--err); color: #fee2e2; }
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="brand">
+    <div class="logo">SV</div>
+    <div>
+      <h1>SmartView</h1>
+      <div class="muted">Made by Ravi Patidar · Mobile Activation Upload</div>
+    </div>
+  </div>
+
+  <div id="loading" class="muted" style="margin-top:14px;">Loading activation details...</div>
+  <div id="fatalErr" class="msg err hidden"></div>
+
+  <div id="content" class="hidden">
+    <div class="info">
+      <div class="muted">Device Code</div>
+      <div id="devCode" class="code"></div>
+      <div id="priceLine" class="muted" style="margin-top:6px;"></div>
+      <div id="instrLine" class="muted" style="margin-top:6px;"></div>
+      <img id="qrImg" class="qr hidden" alt="Payment QR" />
+      <div class="upi-row">
+        <div>
+          <div class="muted">UPI ID</div>
+          <div id="upiVal" style="font-family: ui-monospace, monospace; font-size: 13px;"></div>
+        </div>
+        <button id="btnCopyUpi" type="button">Copy UPI</button>
+      </div>
+    </div>
+
+    <div class="muted">All fields below are optional. You may submit with every field blank.</div>
+
+    <label for="fName">Customer Name (Optional)</label>
+    <input id="fName" maxlength="120" />
+    <label for="fMobile">Mobile Number (Optional)</label>
+    <input id="fMobile" maxlength="40" />
+    <label for="fEmail">Email (Optional)</label>
+    <input id="fEmail" type="email" maxlength="160" />
+
+    <div id="proofWrap">
+      <label for="fRef">Payment Transaction ID / UTR (Optional)</label>
+      <input id="fRef" maxlength="80" />
+      <label for="fFile">Payment Screenshot — JPG / PNG / WEBP (Optional)</label>
+      <input id="fFile" type="file" accept="image/jpeg,image/png,image/webp" />
+      <div id="previewWrap" class="hidden">
+        <img id="ssPreview" class="preview" alt="Screenshot preview" />
+        <button id="btnRemoveSs" type="button" style="margin-top:6px;">Remove Screenshot</button>
+      </div>
+    </div>
+
+    <label for="fNotes">Message (Optional)</label>
+    <textarea id="fNotes" rows="2" maxlength="500"></textarea>
+
+    <button id="btnSubmit" class="primary" type="button">Submit Activation Request</button>
+    <div id="statusMsg" class="msg hidden"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const TOKEN = ${safeTokenJson};
+  const $ = (id) => document.getElementById(id);
+  let ssBase64 = "";
+  let ssMime = "";
+  let upiText = "";
+
+  function setMsg(text, ok) {
+    const el = $("statusMsg");
+    el.textContent = text;
+    el.className = "msg " + (ok ? "ok" : "err");
+  }
+
+  async function compressImage(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Could not read image."));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("Invalid image file."));
+        img.onload = () => {
+          const maxDim = 1280;
+          let w = img.width, h = img.height;
+          if (w > maxDim || h > maxDim) {
+            const s = Math.min(maxDim / w, maxDim / h);
+            w = Math.round(w * s);
+            h = Math.round(h * s);
+          }
+          const c = document.createElement("canvas");
+          c.width = w; c.height = h;
+          const ctx = c.getContext("2d");
+          ctx.drawImage(img, 0, 0, w, h);
+          const mime = file.type === "image/png" ? "image/png" : "image/jpeg";
+          let q = 0.82;
+          let dataUrl = c.toDataURL(mime, q);
+          while (dataUrl.length > 900000 && q > 0.4) {
+            q -= 0.12;
+            dataUrl = c.toDataURL("image/jpeg", q);
+          }
+          const outMime = dataUrl.startsWith("data:image/png") ? "image/png" : "image/jpeg";
+          resolve({ dataUrl, mime: outMime });
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function init() {
+    try {
+      const res = await fetch("/api/mobile/info?token=" + encodeURIComponent(TOKEN));
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || "Invalid link.");
+      $("loading").classList.add("hidden");
+      $("content").classList.remove("hidden");
+      $("devCode").textContent = data.activation_code;
+      $("priceLine").textContent = data.purchase_price
+        ? ("Amount: " + (data.currency || "INR") + " " + data.purchase_price)
+        : "Owner-managed activation (free activation supported)";
+      $("instrLine").textContent = data.payment_instructions || "";
+      upiText = data.upi_id || "";
+      $("upiVal").textContent = upiText || "—";
+      if (data.qr_code_url) {
+        $("qrImg").src = data.qr_code_url;
+        $("qrImg").classList.remove("hidden");
+      }
+      if (data.allow_payment_proof === false) {
+        $("proofWrap").classList.add("hidden");
+      }
+    } catch (e) {
+      $("loading").classList.add("hidden");
+      $("fatalErr").textContent = e.message;
+      $("fatalErr").classList.remove("hidden");
+    }
+  }
+
+  $("btnCopyUpi").addEventListener("click", async () => {
+    if (!upiText) return;
+    try {
+      await navigator.clipboard.writeText(upiText);
+      $("btnCopyUpi").textContent = "Copied!";
+      setTimeout(() => { $("btnCopyUpi").textContent = "Copy UPI"; }, 1800);
+    } catch (_) {}
+  });
+
+  $("fFile").addEventListener("change", async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    try {
+      const out = await compressImage(file);
+      ssBase64 = out.dataUrl;
+      ssMime = out.mime;
+      $("ssPreview").src = out.dataUrl;
+      $("previewWrap").classList.remove("hidden");
+    } catch (err) {
+      setMsg(err.message, false);
+    }
+  });
+
+  $("btnRemoveSs").addEventListener("click", () => {
+    ssBase64 = ""; ssMime = "";
+    $("fFile").value = "";
+    $("previewWrap").classList.add("hidden");
+  });
+
+  $("btnSubmit").addEventListener("click", async () => {
+    $("btnSubmit").disabled = true;
+    try {
+      const res = await fetch("/api/mobile/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token: TOKEN,
+          customer_name: $("fName").value.trim(),
+          customer_contact: $("fMobile").value.trim(),
+          customer_email: $("fEmail").value.trim(),
+          payment_reference: $("fRef").value.trim(),
+          notes: $("fNotes").value.trim(),
+          screenshot_base64: ssBase64,
+          screenshot_mime: ssMime
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || "Submission failed.");
+      setMsg(data.message || "Submitted! Your TV will unlock once approved by the owner.", true);
+    } catch (e) {
+      setMsg(e.message, false);
+      $("btnSubmit").disabled = false;
+    }
+  });
+
+  init();
+})();
+</script>
+</body>
+</html>`;
+}
+
+// ============================================================================
+// SmartView Admin Web Panel — Zero Dependencies, XSS-Safe DOM
+// ============================================================================
+
+function renderAdminHtml() {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SmartView Admin</title>
+<style>
+  :root {
+    --bg: #080E1E; --panel: #101A33; --card: #162344; --border: #253660;
+    --accent: #2563EB; --accent-hi: #3B82F6; --accent2: #7C3AED;
+    --text: #F1F5F9; --muted: #94A3B8;
+    --ok: #22C55E; --warn: #F59E0B; --err: #EF4444;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  header { background: var(--panel); border-bottom: 1px solid var(--border); padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+  .brand { display: flex; align-items: center; gap: 11px; }
+  .logo { width: 34px; height: 34px; border-radius: 9px; background: linear-gradient(135deg, var(--accent), var(--accent2)); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px; letter-spacing: 0.5px; }
+  h1 { margin: 0; font-size: 18px; letter-spacing: 0.3px; }
+  .wrap { max-width: 1320px; margin: 0 auto; padding: 20px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+  .kpi .lbl { font-size: 12px; color: var(--muted); }
+  .kpi .val { font-size: 24px; font-weight: 700; margin-top: 4px; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+  button { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 9px; padding: 9px 14px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  button.primary, button.active { background: var(--accent); border-color: var(--accent-hi); }
+  button.ok { background: #14532D; border-color: var(--ok); }
+  button.warn { background: #78350F; border-color: var(--warn); }
+  button.err { background: #7F1D1D; border-color: var(--err); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  input, select, textarea { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; font-size: 14px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; margin-top: 10px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+  .row > * { flex: 1; min-width: 170px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .table-wrap { overflow-x: auto; }
+  .pill { display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--card); border: 1px solid var(--border); }
+  .pill.ACTIVE { background: #14532D; border-color: var(--ok); color: #DCFCE7; }
+  .pill.PAYMENT_SUBMITTED { background: #1E3A8A; border-color: var(--accent-hi); color: #DBEAFE; }
+  .pill.PENDING_PAYMENT { background: #1E293B; color: #CBD5E1; }
+  .pill.EXPIRED, .pill.SUSPENDED, .pill.TRANSFER_REQUIRED { background: #78350F; border-color: var(--warn); color: #FEF3C7; }
+  .pill.REVOKED, .pill.REJECTED { background: #7F1D1D; border-color: var(--err); color: #FEE2E2; }
+  .pill.APPROVED { background: #14532D; border-color: var(--ok); color: #DCFCE7; }
+  .pill.SUBMITTED { background: #1E3A8A; border-color: var(--accent-hi); color: #DBEAFE; }
+  .actions { display: flex; flex-wrap: wrap; gap: 5px; }
+  .actions button { padding: 5px 9px; font-size: 12px; }
+  .hidden { display: none !important; }
+  .toast { position: fixed; right: 18px; bottom: 18px; background: var(--card); border: 1px solid var(--accent-hi); padding: 12px 16px; border-radius: 10px; font-size: 13px; max-width: 400px; z-index: 60; }
+  .login-box { max-width: 420px; margin: 60px auto; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .modal-bg { position: fixed; inset: 0; background: rgba(4, 7, 16, 0.78); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+  .modal { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 20px; width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto; }
+  .modal h3 { margin: 0 0 8px; }
+  .qr-preview { max-width: 160px; max-height: 160px; border-radius: 8px; background: #fff; padding: 6px; margin-top: 8px; display: block; }
+  .ss-img { max-width: 100%; max-height: 65vh; border-radius: 8px; border: 1px solid var(--border); display: block; margin: 10px auto; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">SV</div>
+    <div>
+      <h1>SmartView Admin</h1>
+      <div class="muted">Made by Ravi Patidar · TN027</div>
+    </div>
+  </div>
+  <div class="row" style="flex:0; min-width:auto; align-items:center;">
+    <span id="hdrUser" class="muted"></span>
+    <button id="btnLogout" class="hidden">Sign Out</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <div id="authSection" class="card login-box">
+    <h2 id="authTitle" style="margin-top:0;">Owner Sign In</h2>
+    <p id="authDesc" class="muted">Private SmartView Admin console. Authorized owner access only.</p>
+    <label for="inUser">Username</label>
+    <input id="inUser" autocomplete="username" />
+    <label for="inPass">Password</label>
+    <input id="inPass" type="password" autocomplete="current-password" />
+    <div style="margin-top:14px;">
+      <button id="btnAuthSubmit" class="primary" style="width:100%;">Sign In</button>
+    </div>
+    <p id="authErr" style="color:var(--err); font-size:13px;"></p>
+  </div>
+
+  <div id="appSection" class="hidden">
+    <div class="tabs">
+      <button class="active" data-tab="devices">Devices</button>
+      <button data-tab="payments">Payments &amp; Proofs</button>
+      <button data-tab="settings">Settings &amp; QR</button>
+      <button data-tab="audit">Audit Log</button>
+      <button id="btnRefreshAll">Refresh</button>
+    </div>
+
+    <div id="kpiGrid" class="grid"></div>
+
+    <!-- Tab: Devices -->
+    <div id="tabDevices" class="card">
+      <div class="row" style="margin-bottom:12px;">
+        <input id="searchQ" placeholder="Search SV code, device ID, name, mobile, email, model, UTR..." />
+        <select id="filterStatus" style="max-width:220px;">
+          <option value="ALL">All Statuses</option>
+          <option value="PENDING">Pending (All)</option>
+          <option value="PAYMENT_SUBMITTED">Payment Submitted</option>
+          <option value="PENDING_PAYMENT">Awaiting Request</option>
+          <option value="ACTIVE">Approved (Active)</option>
+          <option value="EXPIRED">Expired</option>
+          <option value="BLOCKED">Blocked (Suspended/Revoked)</option>
+          <option value="REJECTED">Rejected</option>
+        </select>
+        <button id="btnSearch" class="primary" style="flex:0;">Search</button>
+        <button id="btnExportCsv" style="flex:0;">Export CSV</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Code &amp; Device</th>
+              <th>Customer</th>
+              <th>Status &amp; Expiry</th>
+              <th>Price / Proof / License</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="devicesBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tab: Payments -->
+    <div id="tabPayments" class="card hidden">
+      <h2 style="margin-top:0;">Payment Submissions &amp; History</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Code &amp; Device</th>
+              <th>Customer</th>
+              <th>Reference / Amount</th>
+              <th>Status &amp; Proof</th>
+            </tr>
+          </thead>
+          <tbody id="paymentsBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tab: Settings -->
+    <div id="tabSettings" class="card hidden">
+      <h2 style="margin-top:0;">SmartView Payment &amp; App Settings</h2>
+      <div class="row">
+        <div><label>Default Price</label><input id="setPrice" placeholder="e.g. 499 (or blank)" /></div>
+        <div><label>Currency</label><input id="setCurrency" placeholder="INR" /></div>
+        <div><label>UPI ID</label><input id="setUpi" placeholder="ravipatidar.patel-1@oksbi" /></div>
+        <div><label>Payee Name</label><input id="setPayee" placeholder="SmartView" /></div>
+      </div>
+      <div class="row">
+        <div>
+          <label>Upload / Replace Payment QR Image (PNG / JPG / WEBP)</label>
+          <input id="setQrFile" type="file" accept="image/png,image/jpeg,image/webp" />
+          <div style="margin-top:6px;">
+            <button id="btnClearQr" type="button">Clear QR Image</button>
+          </div>
+          <img id="setQrPreview" class="qr-preview hidden" alt="Payment QR Preview" />
+        </div>
+        <div>
+          <label>Or QR Image URL (https:// or data:image/...)</label>
+          <input id="setQr" placeholder="https://..." />
+          <label>Allow Payment Proof Submission</label>
+          <select id="setAllowProof">
+            <option value="1">Enabled (Customers can attach UTR/screenshot)</option>
+            <option value="0">Disabled (Request only)</option>
+          </select>
+        </div>
+      </div>
+      <label>Payment Instructions</label>
+      <textarea id="setInstructions" rows="3"></textarea>
+      <div class="row">
+        <div><label>Support Contact</label><input id="setSupport" placeholder="Made by Ravi Patidar" /></div>
+        <div><label>Min Supported Version</label><input id="setMinVer" placeholder="1.0.0" /></div>
+        <div><label>Latest Version</label><input id="setLatestVer" placeholder="1.0.0" /></div>
+      </div>
+      <div class="row">
+        <div><label>Update Notice</label><input id="setUpdateMsg" /></div>
+        <div>
+          <label>Maintenance Mode</label>
+          <select id="setMaint">
+            <option value="0">Off</option>
+            <option value="1">On</option>
+          </select>
+        </div>
+        <div><label>Maintenance Message</label><input id="setMaintMsg" /></div>
+      </div>
+      <div style="margin-top:16px;">
+        <button id="btnSaveSettings" class="primary">Save Settings</button>
+      </div>
+    </div>
+
+    <!-- Tab: Audit -->
+    <div id="tabAudit" class="card hidden">
+      <h2 style="margin-top:0;">Admin Audit Log</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Device / License</th><th>Details</th></tr></thead>
+          <tbody id="auditBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Backdrop -->
+<div id="modalBg" class="modal-bg hidden">
+  <div id="modalBox" class="modal"></div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script>
+(function () {
+  let csrfToken = "";
+  let bootstrapMode = false;
+  let activeBlobUrl = "";
+
+  const $ = (id) => document.getElementById(id);
+
+  function showToast(msg) {
+    const t = $("toast");
+    t.textContent = msg;
+    t.classList.remove("hidden");
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => t.classList.add("hidden"), 4500);
+  }
+
+  function clearEl(el) { while (el.firstChild) el.removeChild(el.firstChild); }
+  function mk(tag, text, cls) {
+    const el = document.createElement(tag);
+    if (text !== undefined && text !== null) el.textContent = String(text);
+    if (cls) el.className = cls;
+    return el;
+  }
+
+  function closeModal() {
+    $("modalBg").classList.add("hidden");
+    clearEl($("modalBox"));
+    if (activeBlobUrl) {
+      URL.revokeObjectURL(activeBlobUrl);
+      activeBlobUrl = "";
+    }
+  }
+
+  function openModal(title, buildFn) {
+    const box = $("modalBox");
+    clearEl(box);
+    box.appendChild(mk("h3", title));
+    buildFn(box);
+    $("modalBg").classList.remove("hidden");
+  }
+
+  $("modalBg").addEventListener("click", (e) => {
+    if (e.target === $("modalBg")) closeModal();
+  });
+
+  async function api(url, method = "GET", body = null) {
+    const opts = { method, credentials: "same-origin", headers: {} };
+    if (method !== "GET") {
+      opts.headers["Content-Type"] = "application/json";
+      if (csrfToken) opts.headers["X-CSRF-Token"] = csrfToken;
+      opts.body = JSON.stringify(body || {});
+    }
+    const res = await fetch(url, opts);
+    const data = await res.json().catch(() => ({ ok: false, error: "Invalid server response" }));
+    if (!res.ok || data.ok === false) throw new Error(data.error || ("HTTP " + res.status));
+    return data;
+  }
+
+  async function openScreenshotModal(screenshotId) {
+    openModal("Payment Proof Screenshot #" + screenshotId, (box) => {
+      const status = mk("div", "Loading screenshot securely...", "muted");
+      box.appendChild(status);
+      const closeBtn = mk("button", "Close");
+      closeBtn.style.marginTop = "12px";
+      closeBtn.addEventListener("click", closeModal);
+      fetch("/api/admin/payment/screenshot/" + encodeURIComponent(screenshotId), { credentials: "same-origin" })
+        .then((r) => {
+          if (!r.ok) throw new Error("Could not load screenshot (HTTP " + r.status + ")");
+          return r.blob();
+        })
+        .then((blob) => {
+          activeBlobUrl = URL.createObjectURL(blob);
+          const img = document.createElement("img");
+          img.src = activeBlobUrl;
+          img.className = "ss-img";
+          img.alt = "Payment Proof";
+          status.textContent = "Private owner-verified image:";
+          box.insertBefore(img, closeBtn);
+        })
+        .catch((err) => { status.textContent = err.message; });
+      box.appendChild(closeBtn);
+    });
+  }
+
+  function openApproveModal(d, defaultFree) {
+    openModal((defaultFree ? "Free Activation: " : "Approve Device: ") + d.activation_code, (box) => {
+      const lType = mk("label", "Activation Type");
+      const sType = document.createElement("select");
+      [["paid", "Paid Activation"], ["free", "Free / Complimentary Activation"]].forEach(([v, t]) => {
+        const o = document.createElement("option"); o.value = v; o.textContent = t; sType.appendChild(o);
+      });
+      sType.value = defaultFree ? "free" : "paid";
+
+      const lDur = mk("label", "Duration");
+      const sDur = document.createElement("select");
+      [["lifetime", "Lifetime (Never Expires)"], ["custom", "Custom Expiry Date"]].forEach(([v, t]) => {
+        const o = document.createElement("option"); o.value = v; o.textContent = t; sDur.appendChild(o);
+      });
+
+      const lExp = mk("label", "Expiry Date & Time");
+      const inExp = document.createElement("input");
+      inExp.type = "datetime-local";
+      lExp.classList.add("hidden"); inExp.classList.add("hidden");
+      sDur.addEventListener("change", () => {
+        const show = sDur.value === "custom";
+        lExp.classList.toggle("hidden", !show);
+        inExp.classList.toggle("hidden", !show);
+      });
+
+      const lAmt = mk("label", "Amount Paid (optional override)");
+      const inAmt = document.createElement("input");
+      inAmt.value = defaultFree ? "0" : (d.custom_price || "");
+      inAmt.placeholder = "Defaults to custom or global price";
+
+      const lNote = mk("label", "Owner Note (optional)");
+      const inNote = document.createElement("input");
+      inNote.value = defaultFree ? "Free activation by owner" : "Approved by owner";
+
+      const btns = mk("div", "", "row");
+      btns.style.marginTop = "16px";
+      const okBtn = mk("button", "Confirm Approval", "ok");
+      const cancelBtn = mk("button", "Cancel");
+      cancelBtn.addEventListener("click", closeModal);
+      okBtn.addEventListener("click", async () => {
+        const payload = {
+          device_id: d.device_id,
+          complimentary: sType.value === "free",
+          is_lifetime: sDur.value === "lifetime",
+          expires_at: sDur.value === "custom" && inExp.value ? new Date(inExp.value).toISOString() : "",
+          amount_paid: inAmt.value.trim(),
+          reason: inNote.value.trim()
+        };
+        closeModal();
+        await runAction("/api/admin/device/approve", payload);
+      });
+      btns.appendChild(okBtn); btns.appendChild(cancelBtn);
+      [lType, sType, lDur, sDur, lExp, inExp, lAmt, inAmt, lNote, inNote, btns].forEach((el) => box.appendChild(el));
+    });
+  }
+
+  function openExtendModal(d) {
+    openModal("Extend License: " + d.activation_code, (box) => {
+      const lDur = mk("label", "New Validity");
+      const sDur = document.createElement("select");
+      [["custom", "Set New Expiry Date"], ["lifetime", "Convert to Lifetime"]].forEach(([v, t]) => {
+        const o = document.createElement("option"); o.value = v; o.textContent = t; sDur.appendChild(o);
+      });
+      const lExp = mk("label", "Expiry Date & Time");
+      const inExp = document.createElement("input");
+      inExp.type = "datetime-local";
+      sDur.addEventListener("change", () => {
+        const show = sDur.value === "custom";
+        lExp.classList.toggle("hidden", !show);
+        inExp.classList.toggle("hidden", !show);
+      });
+      const btns = mk("div", "", "row");
+      btns.style.marginTop = "16px";
+      const okBtn = mk("button", "Save Expiry", "primary");
+      const cancelBtn = mk("button", "Cancel");
+      cancelBtn.addEventListener("click", closeModal);
+      okBtn.addEventListener("click", async () => {
+        const payload = {
+          device_id: d.device_id,
+          is_lifetime: sDur.value === "lifetime",
+          expires_at: sDur.value === "custom" && inExp.value ? new Date(inExp.value).toISOString() : ""
+        };
+        closeModal();
+        await runAction("/api/admin/device/extend", payload);
+      });
+      btns.appendChild(okBtn); btns.appendChild(cancelBtn);
+      [lDur, sDur, lExp, inExp, btns].forEach((el) => box.appendChild(el));
+    });
+  }
+
+  function openPriceModal(d) {
+    openModal("Individual Price: " + d.activation_code, (box) => {
+      box.appendChild(mk("div", "Leave blank to use the global default price.", "muted"));
+      const lP = mk("label", "Custom Price");
+      const inP = document.createElement("input");
+      inP.value = d.custom_price || "";
+      inP.placeholder = "e.g. 299";
+      const btns = mk("div", "", "row");
+      btns.style.marginTop = "16px";
+      const okBtn = mk("button", "Save Price", "primary");
+      const cancelBtn = mk("button", "Cancel");
+      cancelBtn.addEventListener("click", closeModal);
+      okBtn.addEventListener("click", async () => {
+        closeModal();
+        await runAction("/api/admin/device/price", { device_id: d.device_id, custom_price: inP.value.trim() });
+      });
+      btns.appendChild(okBtn); btns.appendChild(cancelBtn);
+      [lP, inP, btns].forEach((el) => box.appendChild(el));
+    });
+  }
+
+  async function checkSession() {
+    try {
+      const me = await api("/api/admin/me");
+      if (me.authenticated) {
+        csrfToken = me.csrf_token || "";
+        $("hdrUser").textContent = "Signed in as " + me.username;
+        $("btnLogout").classList.remove("hidden");
+        $("authSection").classList.add("hidden");
+        $("appSection").classList.remove("hidden");
+        await loadAll();
+      } else {
+        bootstrapMode = Boolean(me.bootstrap_required);
+        $("authTitle").textContent = bootstrapMode ? "Create Owner Account" : "Owner Sign In";
+        $("authDesc").textContent = bootstrapMode
+          ? "First-run setup: create your private SmartView Admin account."
+          : "Private SmartView Admin console. Authorized owner access only.";
+        $("btnAuthSubmit").textContent = bootstrapMode ? "Create Account" : "Sign In";
+        $("authSection").classList.remove("hidden");
+        $("appSection").classList.add("hidden");
+        $("btnLogout").classList.add("hidden");
+      }
+    } catch (e) {
+      $("authErr").textContent = e.message;
+    }
+  }
+
+  async function loadAll() {
+    await Promise.all([loadDashboard(), loadDevices(), loadPayments(), loadAudit()]);
+  }
+
+  async function loadDashboard() {
+    const data = await api("/api/admin/dashboard");
+    const s = data.summary || {};
+    const grid = $("kpiGrid");
+    clearEl(grid);
+    const kpis = [
+      ["Total Devices", s.total_devices],
+      ["Pending Devices", s.pending_devices],
+      ["Approved Devices", s.active_devices],
+      ["Blocked Devices", s.blocked_devices],
+      ["Expired Licenses", s.expired_devices],
+      ["Payment Submissions", s.payment_submissions],
+      ["Verified Revenue", (s.currency || "INR") + " " + (s.total_revenue || 0)]
+    ];
+    kpis.forEach(([label, val]) => {
+      const box = mk("div", "", "kpi");
+      box.appendChild(mk("div", label, "lbl"));
+      box.appendChild(mk("div", val, "val"));
+      grid.appendChild(box);
+    });
+
+    const st = data.settings || {};
+    $("setPrice").value = st.purchase_price || "";
+    $("setCurrency").value = st.currency || "INR";
+    $("setUpi").value = st.upi_id || "";
+    $("setPayee").value = st.upi_payee_name || "SmartView";
+    $("setQr").value = st.qr_code_url || "";
+    updateQrPreview(st.qr_code_url || "");
+    $("setAllowProof").value = st.allow_payment_proof === 0 ? "0" : "1";
+    $("setInstructions").value = st.payment_instructions || "";
+    $("setSupport").value = st.support_contact || "Made by Ravi Patidar";
+    $("setMinVer").value = st.min_supported_version || "1.0.0";
+    $("setLatestVer").value = st.latest_app_version || "1.0.0";
+    $("setUpdateMsg").value = st.update_message || "";
+    $("setMaint").value = st.maintenance_mode === 1 ? "1" : "0";
+    $("setMaintMsg").value = st.maintenance_message || "";
+  }
+
+  function updateQrPreview(val) {
+    const img = $("setQrPreview");
+    if (val && (val.startsWith("https://") || val.startsWith("data:image/"))) {
+      img.src = val;
+      img.classList.remove("hidden");
+    } else {
+      img.classList.add("hidden");
+    }
+  }
+
+  async function loadDevices() {
+    const q = encodeURIComponent($("searchQ").value.trim());
+    const st = encodeURIComponent($("filterStatus").value);
+    const data = await api("/api/admin/devices?q=" + q + "&status=" + st);
+    const body = $("devicesBody");
+    clearEl(body);
+    const rows = data.devices || [];
+    if (!rows.length) {
+      const tr = document.createElement("tr");
+      const td = mk("td", "No devices matched.", "muted");
+      td.colSpan = 5; tr.appendChild(td); body.appendChild(tr); return;
+    }
+
+    rows.forEach((d) => {
+      const tr = document.createElement("tr");
+      const td1 = document.createElement("td");
+      td1.appendChild(mk("div", d.activation_code, "mono"));
+      td1.appendChild(mk("div", (d.device_model || d.device_name || "Device") + " · " + (d.platform || "unknown") + " v" + (d.app_version || "?"), "muted"));
+      td1.appendChild(mk("div", d.device_id, "muted mono"));
+      tr.appendChild(td1);
+
+      const td2 = document.createElement("td");
+      td2.appendChild(mk("div", d.customer_name || "—"));
+      if (d.customer_contact) td2.appendChild(mk("div", d.customer_contact, "muted"));
+      if (d.customer_email) td2.appendChild(mk("div", d.customer_email, "muted"));
+      tr.appendChild(td2);
+
+      const td3 = document.createElement("td");
+      const effStatus = d.effective_status || d.status;
+      td3.appendChild(mk("span", effStatus, "pill " + effStatus));
+      if (d.license_key) {
+        td3.appendChild(mk("div", d.is_lifetime === 1 || !d.expires_at ? "Lifetime" : ("Expires: " + d.expires_at.slice(0, 10)), "muted"));
+      }
+      if (d.status_reason) td3.appendChild(mk("div", d.status_reason, "muted"));
+      tr.appendChild(td3);
+
+      const td4 = document.createElement("td");
+      if (d.custom_price) td4.appendChild(mk("div", "Custom price: " + d.custom_price));
+      if (d.latest_payment_ref) td4.appendChild(mk("div", "UTR: " + d.latest_payment_ref, "mono"));
+      if (d.latest_screenshot_id) {
+        const vb = mk("button", "View Screenshot", "");
+        vb.style.marginTop = "4px";
+        vb.addEventListener("click", () => openScreenshotModal(d.latest_screenshot_id));
+        td4.appendChild(vb);
+      }
+      if (d.license_key) td4.appendChild(mk("div", d.license_key + " (" + (d.license_type || "") + ")", "muted mono"));
+      tr.appendChild(td4);
+
+      const td5 = document.createElement("td");
+      const act = mk("div", "", "actions");
+      const addBtn = (label, cls, fn) => {
+        const b = mk("button", label, cls); b.addEventListener("click", fn); act.appendChild(b);
+      };
+
+      if (effStatus !== "ACTIVE") {
+        addBtn("Approve", "ok", () => openApproveModal(d, false));
+        addBtn("Free Activate", "primary", () => openApproveModal(d, true));
+      }
+      if (d.status === "PAYMENT_SUBMITTED") {
+        addBtn("Reject", "err", async () => {
+          const reason = prompt("Rejection reason:", "Could not verify payment");
+          if (reason === null) return;
+          await runAction("/api/admin/device/reject", { device_id: d.device_id, reason });
+        });
+      }
+      if (d.license_key) {
+        addBtn("Extend", "", () => openExtendModal(d));
+      }
+      addBtn("Set Price", "", () => openPriceModal(d));
+      if (d.status === "ACTIVE") {
+        addBtn("Block", "warn", async () => {
+          const reason = prompt("Block reason:", "Blocked by owner");
+          if (reason === null) return;
+          await runAction("/api/admin/device/suspend", { device_id: d.device_id, reason });
+        });
+      }
+      if (d.status === "SUSPENDED" || d.status === "REVOKED") {
+        addBtn("Unblock", "ok", async () => {
+          await runAction("/api/admin/device/reactivate", { device_id: d.device_id, reason: "Unblocked by owner" });
+        });
+      }
+      addBtn("Delete", "err", () => {
+        openModal("Delete Device: " + d.activation_code, (box) => {
+          box.appendChild(mk("p", "Permanently delete this device, its license, payment records, and screenshots? This cannot be undone."));
+          const btns = mk("div", "", "row");
+          const del = mk("button", "Confirm Delete", "err");
+          const cancel = mk("button", "Cancel");
+          cancel.addEventListener("click", closeModal);
+          del.addEventListener("click", async () => {
+            closeModal();
+            await runAction("/api/admin/device/delete", { device_id: d.device_id });
+          });
+          btns.appendChild(del); btns.appendChild(cancel); box.appendChild(btns);
+        });
+      });
+
+      td5.appendChild(act); tr.appendChild(td5); body.appendChild(tr);
+    });
+  }
+
+  async function loadPayments() {
+    const data = await api("/api/admin/payments?limit=200");
+    const body = $("paymentsBody");
+    clearEl(body);
+    const rows = data.payments || [];
+    if (!rows.length) {
+      const tr = document.createElement("tr");
+      const td = mk("td", "No payment submissions yet.", "muted");
+      td.colSpan = 5; tr.appendChild(td); body.appendChild(tr); return;
+    }
+    rows.forEach((p) => {
+      const tr = document.createElement("tr");
+      tr.appendChild(mk("td", (p.created_at || "").slice(0, 19), "muted mono"));
+      const td2 = document.createElement("td");
+      td2.appendChild(mk("div", p.activation_code, "mono"));
+      td2.appendChild(mk("div", p.platform || "", "muted"));
+      tr.appendChild(td2);
+      const td3 = document.createElement("td");
+      td3.appendChild(mk("div", p.customer_name || "—"));
+      if (p.customer_contact) td3.appendChild(mk("div", p.customer_contact, "muted"));
+      if (p.customer_email) td3.appendChild(mk("div", p.customer_email, "muted"));
+      tr.appendChild(td3);
+      const td4 = document.createElement("td");
+      td4.appendChild(mk("div", p.payment_reference ? ("UTR: " + p.payment_reference) : "(No UTR provided)", "mono"));
+      td4.appendChild(mk("div", (p.currency || "INR") + " " + (p.amount || 0), "muted"));
+      if (p.notes) td4.appendChild(mk("div", p.notes, "muted"));
+      tr.appendChild(td4);
+      const td5 = document.createElement("td");
+      td5.appendChild(mk("span", p.status, "pill " + p.status));
+      if (p.screenshot_id) {
+        const vb = mk("button", "View Screenshot", "");
+        vb.style.display = "block"; vb.style.marginTop = "6px";
+        vb.addEventListener("click", () => openScreenshotModal(p.screenshot_id));
+        td5.appendChild(vb);
+      }
+      tr.appendChild(td5);
+      body.appendChild(tr);
+    });
+  }
+
+  async function loadAudit() {
+    const data = await api("/api/admin/audit-logs?limit=100");
+    const body = $("auditBody");
+    clearEl(body);
+    (data.logs || []).forEach((log) => {
+      const tr = document.createElement("tr");
+      tr.appendChild(mk("td", (log.created_at || "").slice(0, 19), "muted mono"));
+      tr.appendChild(mk("td", log.actor));
+      tr.appendChild(mk("td", log.action, "mono"));
+      tr.appendChild(mk("td", [log.target_device_id, log.target_license_key].filter(Boolean).join(" / "), "muted mono"));
+      tr.appendChild(mk("td", log.details || ""));
+      body.appendChild(tr);
+    });
+  }
+
+  async function runAction(url, payload) {
+    try {
+      await api(url, "POST", payload);
+      showToast("Action completed.");
+      await loadAll();
+    } catch (e) {
+      showToast("Error: " + e.message);
+    }
+  }
+
+  $("btnAuthSubmit").addEventListener("click", async () => {
+    $("authErr").textContent = "";
+    try {
+      const endpoint = bootstrapMode ? "/api/admin/bootstrap" : "/api/admin/login";
+      const data = await api(endpoint, "POST", {
+        username: $("inUser").value.trim(),
+        password: $("inPass").value
+      });
+      csrfToken = data.csrf_token || "";
+      $("inPass").value = "";
+      await checkSession();
+    } catch (e) {
+      $("authErr").textContent = e.message;
+    }
+  });
+
+  $("btnLogout").addEventListener("click", async () => {
+    await api("/api/admin/logout", "POST", {}).catch(() => {});
+    csrfToken = "";
+    await checkSession();
+  });
+
+  $("btnSearch").addEventListener("click", () => loadDevices());
+  $("filterStatus").addEventListener("change", () => loadDevices());
+  $("btnRefreshAll").addEventListener("click", () => loadAll());
+  $("btnExportCsv").addEventListener("click", () => {
+    const q = encodeURIComponent($("searchQ").value.trim());
+    const st = encodeURIComponent($("filterStatus").value);
+    window.location.href = "/api/admin/devices?format=csv&q=" + q + "&status=" + st;
+  });
+
+  $("setQr").addEventListener("input", () => updateQrPreview($("setQr").value.trim()));
+  $("btnClearQr").addEventListener("click", () => {
+    $("setQr").value = "";
+    $("setQrFile").value = "";
+    updateQrPreview("");
+  });
+  $("setQrFile").addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 512;
+        let w = img.width, h = img.height;
+        if (w > maxDim || h > maxDim) {
+          const s = Math.min(maxDim / w, maxDim / h);
+          w = Math.round(w * s); h = Math.round(h * s);
+        }
+        const c = document.createElement("canvas");
+        c.width = w; c.height = h;
+        c.getContext("2d").drawImage(img, 0, 0, w, h);
+        const dataUrl = c.toDataURL("image/png");
+        $("setQr").value = dataUrl;
+        updateQrPreview(dataUrl);
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+
+  $("btnSaveSettings").addEventListener("click", async () => {
+    await runAction("/api/admin/settings", {
+      purchase_price: $("setPrice").value.trim(),
+      currency: $("setCurrency").value.trim(),
+      upi_id: $("setUpi").value.trim(),
+      upi_payee_name: $("setPayee").value.trim(),
+      qr_code_url: $("setQr").value.trim(),
+      allow_payment_proof: $("setAllowProof").value === "1",
+      payment_instructions: $("setInstructions").value.trim(),
+      support_contact: $("setSupport").value.trim(),
+      min_supported_version: $("setMinVer").value.trim(),
+      latest_app_version: $("setLatestVer").value.trim(),
+      update_message: $("setUpdateMsg").value.trim(),
+      maintenance_mode: $("setMaint").value === "1",
+      maintenance_message: $("setMaintMsg").value.trim()
+    });
+  });
+
+  document.querySelectorAll(".tabs button[data-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tabs button[data-tab]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      const target = btn.getAttribute("data-tab");
+      $("tabDevices").classList.toggle("hidden", target !== "devices");
+      $("tabPayments").classList.toggle("hidden", target !== "payments");
+      $("tabSettings").classList.toggle("hidden", target !== "settings");
+      $("tabAudit").classList.toggle("hidden", target !== "audit");
+    });
+  });
+
+  checkSession();
+})();
+</script>
+</body>
+</html>`;
+}
