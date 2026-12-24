@@ -952,9 +952,14 @@ function detectSmartViewPlatform(): string {
     const w = window as unknown as {
         electron?: unknown;
         HostedAccessApi?: unknown;
+        tizen?: unknown;
+        webapis?: unknown;
     };
     const ua = navigator.userAgent || '';
     if (w.electron) return 'windows';
+    if (w.tizen || w.webapis || /Tizen|SMART-TV|SmartTV/i.test(ua)) {
+        return 'samsung-tizen';
+    }
     if (w.HostedAccessApi || /AndroidTV|AFT|BRAVIA|SmartView\//i.test(ua)) {
         return 'android-tv';
     }
@@ -965,6 +970,21 @@ function detectSmartViewPlatform(): string {
 function getDeviceDisplayName(): string {
     const plat = detectSmartViewPlatform();
     if (plat === 'windows') return 'SmartView Windows';
+    if (plat === 'samsung-tizen') {
+        try {
+            const w = window as unknown as {
+                webapis?: {
+                    productinfo?: { getRealModel?: () => string };
+                };
+            };
+            const model = w.webapis?.productinfo?.getRealModel?.();
+            return model
+                ? `SmartView Samsung TV (${model})`
+                : 'SmartView Samsung TV';
+        } catch {
+            return 'SmartView Samsung TV';
+        }
+    }
     if (plat === 'android-tv') return 'SmartView Android TV';
     return 'SmartView Web';
 }
