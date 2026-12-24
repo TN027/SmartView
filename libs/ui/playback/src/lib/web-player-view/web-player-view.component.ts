@@ -261,6 +261,8 @@ export class WebPlayerViewComponent implements OnDestroy {
                     this.playbackApplicationToken()
                 ),
             reload: () => this.reloadToken.update((value) => value + 1),
+            startTime: () => this.effectiveStartTime(),
+            captions: () => this.showCaptions(),
         });
     private readonly applicationState = createWebPlayerApplicationState({
         playback: this.recoveryActions.webPlayback,
@@ -405,6 +407,16 @@ export class WebPlayerViewComponent implements OnDestroy {
 
     constructor() {
         effect(() => this.activity.begin(this.playback()));
+        if (this.androidPlayback.isShell) {
+            effect(() => {
+                const issue = this.visiblePlaybackDiagnostic();
+                if (issue) {
+                    untracked(() =>
+                        this.recoveryActions.autoOpenNativeEpisode(issue)
+                    );
+                }
+            });
+        }
         effect(() => {
             const session = this.externalPlayback?.activeSession() ?? null;
             untracked(() => this.externalRecovery.observe(session));

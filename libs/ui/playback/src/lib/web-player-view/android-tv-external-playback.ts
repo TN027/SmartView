@@ -28,7 +28,11 @@ export class AndroidTvExternalPlayback {
     private readonly url = computed(() => {
         if (this.parentalLock?.enabled()) return null;
         const playback = this.playback();
-        if (playback.drm || playback.requiresFreshStreamUrl) return null;
+        const isVodEpisode =
+            playback.isLive !== true &&
+            playback.contentInfo?.contentType === 'episode';
+        if (playback.drm || (playback.requiresFreshStreamUrl && !isVodEpisode))
+            return null;
         try {
             const url = new URL(playback.streamUrl);
             return (url.protocol === 'http:' || url.protocol === 'https:') &&

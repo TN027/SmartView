@@ -18,7 +18,15 @@ import type { WebPlayerSourceSniff } from './web-player-source-sniff';
 import { prepareWebPlaybackEngine } from './web-player-engine-preparation';
 import { toVideoPlayer } from './web-player-recovery-policy';
 
+const AUTO_NATIVE_EPISODE_CODES: ReadonlySet<string> = new Set([
+    'unsupported-codec',
+    'unsupported-container',
+    'media-decode-error',
+    'unknown-playback-error',
+]);
+
 export class WebPlayerRecoveryActions {
+    private autoOpenedNativeKey: string | null = null;
     private readonly renewedPlayback =
         linkedSignal<ResolvedPortalPlayback | null>(() => {
             this.options.formats.playback();
@@ -54,8 +62,51 @@ export class WebPlayerRecoveryActions {
             applySavedEngine: (player: VideoPlayer) => void;
             ownsBinding: (binding: PlaybackBinding) => boolean;
             reload: () => void;
+            startTime?: () => number;
+            captions?: () => boolean;
         }
     ) {}
+
+    readonly autoOpenNativeEpisode = (issue: PlaybackDiagnostic): void => {
+        const android = this.options.android();
+        if (
+            !android.isShell ||
+            android.suspended() ||
+            android.pending() ||
+            android.failed() ||
+            android.unavailable()
+        ) {
+            return;
+        }
+        const playback = this.options.currentPlayback();
+        if (
+            playback.isLive === true ||
+            playback.contentInfo?.contentType !== 'episode' ||
+            !android.canOpen(playback)
+        ) {
+            return;
+        }
+        const sessionKey = this.options.sessionKey();
+        if (!sessionKey || this.autoOpenedNativeKey === sessionKey) {
+            return;
+        }
+        const eligible =
+            AUTO_NATIVE_EPISODE_CODES.has(issue.code) ||
+            (issue.code === 'network-error' &&
+                (issue.httpStatus === 401 || issue.httpStatus === 403));
+        if (!eligible) {
+            return;
+        }
+        this.autoOpenedNativeKey = sessionKey;
+        android.open(
+            playback,
+            false,
+            this.options.startTime?.() ?? 0,
+            this.options.captions?.() ?? false,
+            this.options.surface,
+            true
+        );
+    };
 
     readonly handlePlaybackIssue = (
         issue: PlaybackDiagnostic | null,

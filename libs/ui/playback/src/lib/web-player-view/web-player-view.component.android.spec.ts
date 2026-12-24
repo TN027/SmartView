@@ -1245,4 +1245,189 @@ describe('Android TV playback handoff and recovery', () => {
             expect(component.androidPlayback.suspended()).toBe(false);
         }
     );
+
+    it('auto-opens Media3 once for a failing HLS series episode and checks external players', () => {
+        const episodePlayback = {
+            streamUrl: 'https://media.example.test/series/ep-1.m3u8',
+            title: 'Synthetic episode 1',
+            isLive: false,
+            requiresFreshStreamUrl: true,
+            headers: {
+                Cookie: 'mac=00:1A:79:00:00:01',
+                Authorization: 'Bearer synthetic-token',
+            },
+            contentInfo: {
+                playlistId: 'synthetic-source',
+                contentType: 'episode' as const,
+                contentXtreamId: 101,
+                seriesXtreamId: 10,
+            },
+        };
+        fixture.componentRef.setInput(
+            'playbackSessionKey',
+            'synthetic-ep-1'
+        );
+        fixture.componentRef.setInput('playback', episodePlayback);
+        fixture.componentRef.setInput('streamUrl', episodePlayback.streamUrl);
+        fixture.detectChanges();
+
+        expect(
+            postMessage.mock.calls.some(
+                ([message]) =>
+                    JSON.parse(message)[0] === 'checkExternalPlayback'
+            )
+        ).toBe(true);
+
+        const binding = fixture.componentInstance.activeBinding();
+        if (!binding) throw new Error('Expected an active web player');
+        const issue: PlaybackDiagnostic = {
+            code: PlaybackDiagnosticCode.UnknownPlaybackError,
+            source: PlaybackDiagnosticSource.Vhs,
+            sourceUrl: episodePlayback.streamUrl,
+            player: 'videojs',
+            container: 'm3u8',
+            mimeType: 'application/x-mpegURL',
+            audioCodecs: [],
+            videoCodecs: [],
+            nativeErrorCode: 4,
+        };
+        fixture.componentInstance.handlePlaybackIssue(issue, binding);
+        fixture.detectChanges();
+
+        const playRequests = postMessage.mock.calls
+            .map(([message]) => JSON.parse(message))
+            .filter(([command]) => command === 'playNative');
+        expect(playRequests).toHaveLength(1);
+        expect(playRequests[0][2]).toMatchObject({
+            url: episodePlayback.streamUrl,
+            hls: true,
+            live: false,
+            requiresFreshStreamUrl: false,
+            headers: {
+                Cookie: 'mac=00:1A:79:00:00:01',
+                Authorization: 'Bearer synthetic-token',
+            },
+        });
+
+        // When Media3 reports failure, it must not re-open in a loop.
+        const [, id] = playRequests[0];
+        window.dispatchEvent(
+            new CustomEvent('iptvnator:android-playback-result', {
+                detail: {
+                    id,
+                    result: {
+                        positionMs: 0,
+                        durationMs: 0,
+                        playedMs: 0,
+                        ended: false,
+                        failed: true,
+                    },
+                },
+            })
+        );
+        fixture.detectChanges();
+        const afterFailure = postMessage.mock.calls
+            .map(([message]) => JSON.parse(message))
+            .filter(([command]) => command === 'playNative');
+        expect(afterFailure).toHaveLength(1);
+        expect(fixture.componentInstance.androidPlayback.failed()).toBe(true);
+
+        // Switching to another episode allows Media3 auto-handoff again.
+        const nextEpisode = {
+            ...episodePlayback,
+            streamUrl: 'https://media.example.test/series/ep-2.m3u8',
+            title: 'Synthetic episode 2',
+            contentInfo: {
+                ...episodePlayback.contentInfo,
+                contentXtreamId: 102,
+            },
+        };
+        fixture.componentRef.setInput(
+            'playbackSessionKey',
+            'synthetic-ep-2'
+        );
+        fixture.componentRef.setInput('playback', nextEpisode);
+        fixture.componentRef.setInput('streamUrl', nextEpisode.streamUrl);
+        fixture.detectChanges();
+
+        const nextBinding = fixture.componentInstance.activeBinding();
+        if (!nextBinding) throw new Error('Expected next active web player');
+        fixture.componentInstance.handlePlaybackIssue(
+            { ...issue, sourceUrl: nextEpisode.streamUrl },
+            nextBinding
+        );
+        fixture.detectChanges();
+
+        const nextRequests = postMessage.mock.calls
+            .map(([message]) => JSON.parse(message))
+            .filter(([command]) => command === 'playNative');
+        expect(nextRequests).toHaveLength(2);
+        expect(nextRequests[1][2].url).toBe(nextEpisode.streamUrl);
+    });
+
+    it('does not auto-open Media3 for a failing movie or a 404 episode', () => {
+        const movie = {
+            streamUrl: 'https://media.example.test/movie.m3u8',
+            title: 'Synthetic movie',
+            isLive: false,
+            contentInfo: {
+                playlistId: 'synthetic-source',
+                contentType: 'vod' as const,
+                contentXtreamId: 50,
+            },
+        };
+        fixture.componentRef.setInput('playbackSessionKey', 'synthetic-movie');
+        fixture.componentRef.setInput('playback', movie);
+        fixture.componentRef.setInput('streamUrl', movie.streamUrl);
+        fixture.detectChanges();
+        fixture.componentInstance.handlePlaybackIssue(
+            {
+                code: PlaybackDiagnosticCode.UnknownPlaybackError,
+                source: PlaybackDiagnosticSource.Vhs,
+                sourceUrl: movie.streamUrl,
+                player: 'videojs',
+                container: 'm3u8',
+                audioCodecs: [],
+                videoCodecs: [],
+                nativeErrorCode: 4,
+            },
+            fixture.componentInstance.activeBinding()!
+        );
+        fixture.detectChanges();
+
+        const episode = {
+            ...movie,
+            streamUrl: 'https://media.example.test/series/missing.m3u8',
+            contentInfo: {
+                playlistId: 'synthetic-source',
+                contentType: 'episode' as const,
+                contentXtreamId: 103,
+                seriesXtreamId: 10,
+            },
+        };
+        fixture.componentRef.setInput('playbackSessionKey', 'synthetic-ep-404');
+        fixture.componentRef.setInput('playback', episode);
+        fixture.componentRef.setInput('streamUrl', episode.streamUrl);
+        fixture.detectChanges();
+        fixture.componentInstance.handlePlaybackIssue(
+            {
+                code: PlaybackDiagnosticCode.NetworkError,
+                source: PlaybackDiagnosticSource.Vhs,
+                sourceUrl: episode.streamUrl,
+                player: 'videojs',
+                container: 'm3u8',
+                audioCodecs: [],
+                videoCodecs: [],
+                httpStatus: 404,
+            },
+            fixture.componentInstance.activeBinding()!
+        );
+        fixture.detectChanges();
+
+        expect(
+            postMessage.mock.calls.some(
+                ([message]) => JSON.parse(message)[0] === 'playNative'
+            )
+        ).toBe(false);
+    });
 });

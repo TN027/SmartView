@@ -156,6 +156,13 @@ export class AndroidTvPlayback {
         });
     }
 
+    private isVodEpisode(playback: ResolvedPortalPlayback): boolean {
+        return (
+            playback.isLive !== true &&
+            playback.contentInfo?.contentType === 'episode'
+        );
+    }
+
     needsFreshLink(playback: ResolvedPortalPlayback): boolean {
         return (
             this.isShell &&
@@ -175,6 +182,7 @@ export class AndroidTvPlayback {
             this.isShell &&
             !this.parentalLock?.enabled() &&
             (!playback.requiresFreshStreamUrl ||
+                this.isVodEpisode(playback) ||
                 (this.needsFreshLink(playback) &&
                     this.freshLive?.resolver()?.available() === true)) &&
             isAndroidNativePlayable(playback)
@@ -193,7 +201,7 @@ export class AndroidTvPlayback {
         const bridge = window?.TvShell;
         if (!window || !bridge || !this.canOpen(playback) || this.pending())
             return;
-        const resolver = playback.requiresFreshStreamUrl
+        const resolver = this.needsFreshLink(playback)
             ? this.freshLive?.resolver()
             : null;
         const session = this.begin(

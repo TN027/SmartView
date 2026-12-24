@@ -476,6 +476,19 @@ it('leaves malformed and credential-bearing URLs to the existing player', () => 
                 requiresFreshStreamUrl: true,
             })
         ).toBe(false);
+        expect(
+            playback.canOpen({
+                streamUrl: 'https://media.example.test/synthetic-ep.m3u8',
+                title: 'Synthetic episode',
+                requiresFreshStreamUrl: true,
+                contentInfo: {
+                    playlistId: 'synthetic-playlist',
+                    contentXtreamId: 17,
+                    contentType: 'episode',
+                    seriesXtreamId: 3,
+                },
+            })
+        ).toBe(true);
     } finally {
         clear();
     }
@@ -563,6 +576,55 @@ it('carries provider headers and recovers if the native bridge throws', () => {
             },
         });
         expect(playback.suspended()).toBe(false);
+    } finally {
+        clear();
+    }
+});
+
+it('opens a non-live Stalker-style HLS episode in Media3 with provider headers', () => {
+    const { clear, fixture, playback, postMessage, surface } = setup();
+    try {
+        const episode = {
+            streamUrl: 'https://media.example.test/series/ep-1.m3u8',
+            title: 'Synthetic episode',
+            requiresFreshStreamUrl: true,
+            headers: {
+                Cookie: 'mac=00:1A:79:00:00:01',
+                Authorization: 'Bearer synthetic-token',
+                'X-User-Agent': 'Model: MAG250; Link: WiFi',
+            },
+            userAgent: 'Mozilla/5.0 Synthetic-STB',
+            referer: 'https://media.example.test',
+            origin: 'https://media.example.test',
+            contentInfo: {
+                playlistId: 'synthetic-playlist',
+                contentXtreamId: 21,
+                contentType: 'episode' as const,
+                seriesXtreamId: 5,
+            },
+        };
+        expect(playback.canOpen(episode)).toBe(true);
+        playback.open(episode, false, 42, false, surface);
+        fixture.detectChanges();
+        const [command, , request] = JSON.parse(
+            postMessage.mock.lastCall?.[0] as string
+        );
+        expect(command).toBe('playNative');
+        expect(request).toMatchObject({
+            url: episode.streamUrl,
+            hls: true,
+            live: false,
+            requiresFreshStreamUrl: false,
+            startTime: 42,
+            headers: {
+                Cookie: 'mac=00:1A:79:00:00:01',
+                Authorization: 'Bearer synthetic-token',
+                'X-User-Agent': 'Model: MAG250; Link: WiFi',
+                'user-agent': 'Mozilla/5.0 Synthetic-STB',
+                referer: 'https://media.example.test',
+                origin: 'https://media.example.test',
+            },
+        });
     } finally {
         clear();
     }
