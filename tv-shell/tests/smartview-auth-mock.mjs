@@ -196,9 +196,15 @@ export async function mockSmartViewAuth(target) {
     );
 }
 
-/** Wait until the SmartView authorization gate has unlocked via the test mock. */
+/** Wait until Angular has booted and SmartView authorization has unlocked via the test mock. */
 export async function waitForSmartViewUnlocked(page, timeout = 15_000) {
-    await page
-        .locator('app-smartview-auth-gate')
-        .waitFor({ state: 'detached', timeout });
+    await page.waitForFunction(
+        () => {
+            const gate = document.querySelector('app-smartview-auth-gate');
+            const viewport = document.querySelector('.app-viewport');
+            return !gate && Boolean(viewport);
+        },
+        null,
+        { timeout }
+    );
 }

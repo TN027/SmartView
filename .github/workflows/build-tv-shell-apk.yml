@@ -145,8 +145,8 @@ jobs:
           fi
           # Both suites always run; the dev server log is printed when either fails.
           status=0
-          node "$SHELL_DIR/tests/tv-remote.mjs" --shots "$SHOTS/remote" || status=1
-          node "$SHELL_DIR/tests/tv-longlist.mjs" --shots "$SHOTS/longlist" || status=1
+          node "$SHELL_DIR/tests/tv-remote.mjs" --shots "$SHOTS/remote" || { echo "::error::tv-remote.mjs failed"; status=1; }
+          node "$SHELL_DIR/tests/tv-longlist.mjs" --shots "$SHOTS/longlist" || { echo "::error::tv-longlist.mjs failed"; status=1; }
           if [ "$status" != 0 ]; then
             echo "--- dev server log"
             cat "$LOG"

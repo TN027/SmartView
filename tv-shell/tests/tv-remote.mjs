@@ -133,6 +133,7 @@ await expect(materialDialog).toBeHidden();
 
 console.log('2. rail → Sources → "Add Xtream" with the D-pad only');
 await page.goto(URL_ + '/workspace/dashboard');
+await waitForSmartViewUnlocked(page);
 await expect(page.getByRole('link', { name: 'Dashboard', exact: true })).toBeFocused();
 await key('ArrowDown');
 await expect(page.getByRole('link', { name: 'Sources', exact: true })).toBeFocused();
@@ -482,6 +483,7 @@ console.log('9. under the Android bridge: the screen follows playback, error cod
         window.TvShell = { postMessage: (data) => { window.__calls.push(JSON.parse(data).map(String).join(' ')); } };
     });
     await bridged.goto(URL_, { waitUntil: 'networkidle' });
+    await waitForSmartViewUnlocked(bridged);
     await bridged.waitForTimeout(1500);
     check(await bridged.evaluate(() => window.__calls.some((c) => c.startsWith('onReady '))), 'onReady reaches the bridge');
     const r = await bridged.evaluate(async (provider) => {
@@ -934,6 +936,7 @@ const engineChunks = readdirSync(buildDir).filter((name) => {
 check(engineChunks.length > 0, 'the built PWA contains discoverable web-player engine chunks');
 {
     const startupContext = await browser.newContext({ serviceWorkers: 'block' });
+    await mockSmartViewAuth(startupContext);
     await startupContext.addInitScript(() => {
         const observer = new MutationObserver(() => {
             if (document.querySelector('app-root')?.childElementCount) {
@@ -957,9 +960,11 @@ console.log('16. backup export availability matches the runtime');
 for (const shell of [true, false]) {
     for (const colorScheme of ['light', 'dark']) {
         const backupContext = await browser.newContext({ serviceWorkers: 'block', colorScheme });
+        await mockSmartViewAuth(backupContext);
         if (!shell) await backupContext.route('**/tvshell/tv.js', (route) => route.fulfill({ contentType: 'text/javascript', body: '' }));
         const backupPage = await backupContext.newPage();
         await backupPage.goto(URL_ + '/workspace/settings/backup', { waitUntil: 'networkidle' });
+        await waitForSmartViewUnlocked(backupPage);
         const section = backupPage.locator('app-settings-backup-section');
         const importButton = section.getByRole('button', { name: 'Import', exact: true });
         await importButton.waitFor({ state: 'visible' });
@@ -983,6 +988,7 @@ for (const shell of [true, false]) {
     const tablet = await browser.newContext({
         hasTouch: true, viewport: { width: 800, height: 1280 }, serviceWorkers: 'block',
     });
+    await mockSmartViewAuth(tablet);
     if (shell) await tablet.addInitScript(() => {
         window.shellSettingsOpens = 0;
         window.TvShell = { postMessage(message) {
@@ -991,6 +997,7 @@ for (const shell of [true, false]) {
     });
     const settingsPage = await tablet.newPage();
     await settingsPage.goto(URL_ + '/workspace/settings/general', { waitUntil: 'networkidle' });
+    await waitForSmartViewUnlocked(settingsPage);
     await settingsPage.locator('app-settings-general-section').waitFor();
     const openSettings = settingsPage.locator('[data-test-id="open-android-shell-settings"]');
     check(await openSettings.count() === (shell ? 1 : 0), shell
