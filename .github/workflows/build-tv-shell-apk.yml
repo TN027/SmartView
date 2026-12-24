@@ -30,6 +30,8 @@ on:
     branches: [main, master, smartview-development]
     paths:
       - "tv-shell/**"
+      - "libs/**"
+      - "apps/web/**"
       - ".github/workflows/build-tv-shell-apk.yml"
       - "package.json"
       - "pnpm-lock.yaml"
