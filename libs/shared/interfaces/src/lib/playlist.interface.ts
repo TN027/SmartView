@@ -122,4 +122,10 @@ export interface Playlist {
     hiddenStalkerCategories?: HiddenStalkerCategories;
     /** Hidden M3U group titles for the groups view */
     hiddenGroupTitles?: string[];
+    /** True when this source is remotely provisioned and managed by the SmartView owner. */
+    ownerManaged?: boolean;
+    /** Stable owner-assigned source identifier preserved across remote config updates. */
+    ownerManagedSourceKey?: string;
+    /** Last applied owner configuration revision number for this source. */
+    ownerManagedRevision?: number;
 }

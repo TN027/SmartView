@@ -33,6 +33,9 @@ export class PlaylistInfoFileActions {
     }
 
     async exportPlaylist() {
+        if (this.playlist.ownerManaged) {
+            return;
+        }
         const playlistAsString = await firstValueFrom(
             this.playlistsService.getRawPlaylistById(this.playlist._id)
         );
@@ -94,6 +97,9 @@ export class PlaylistInfoFileActions {
      * Copy URL to clipboard
      */
     copyUrl(): void {
+        if (this.playlist.ownerManaged) {
+            return;
+        }
         const url = this.readUrl();
         if (url) {
             const success = this.clipboard.copy(url);

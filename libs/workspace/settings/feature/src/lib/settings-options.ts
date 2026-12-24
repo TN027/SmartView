@@ -1,6 +1,7 @@
 import {
     CollectionScopeSetting,
     CoverSize,
+    DisplayMode,
     EpgViewMode,
     labCapabilities,
     StartupBehavior,
@@ -15,6 +16,7 @@ import {
 } from '@iptvnator/workspace/shell/util/settings-search';
 import {
     CoverSizeOption,
+    DisplayModeOption,
     EpgViewModeOption,
     SettingsPlayerOption,
     SettingsSection,
@@ -60,6 +62,34 @@ export const SETTINGS_COVER_SIZE_OPTIONS: CoverSizeOption[] = [
         value: 'large' satisfies CoverSize,
         icon: 'view_quilt',
         labelKey: 'SETTINGS.COVER_SIZE_LARGE',
+    },
+];
+
+export const SETTINGS_DISPLAY_MODE_OPTIONS: DisplayModeOption[] = [
+    {
+        value: 'original' satisfies DisplayMode,
+        icon: 'desktop_windows',
+        labelKey: 'SETTINGS.DISPLAY_MODE_ORIGINAL',
+    },
+    {
+        value: 'auto-landscape' satisfies DisplayMode,
+        icon: 'screen_rotation',
+        labelKey: 'SETTINGS.DISPLAY_MODE_AUTO_LANDSCAPE',
+    },
+    {
+        value: 'phone-landscape' satisfies DisplayMode,
+        icon: 'stay_current_landscape',
+        labelKey: 'SETTINGS.DISPLAY_MODE_PHONE_LANDSCAPE',
+    },
+    {
+        value: 'tablet-landscape' satisfies DisplayMode,
+        icon: 'tablet',
+        labelKey: 'SETTINGS.DISPLAY_MODE_TABLET_LANDSCAPE',
+    },
+    {
+        value: 'tv' satisfies DisplayMode,
+        icon: 'tv',
+        labelKey: 'SETTINGS.DISPLAY_MODE_TV',
     },
 ];
 

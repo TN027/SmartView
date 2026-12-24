@@ -17,6 +17,7 @@ import { TranslateModule } from '@ngx-translate/core';
 import { provideFormFieldDefaults } from '@iptvnator/ui/components/form-field-defaults';
 import {
     CoverSize,
+    DisplayMode,
     resolveThemeAccentHex,
     Theme,
     THEME_PRESETS,
@@ -34,7 +35,11 @@ import {
     readThemeAccentSurfaces,
 } from '@iptvnator/workspace/runtime/data-access';
 import { SETTINGS_THEME_ACCENT_OPTIONS } from './settings-options';
-import { CoverSizeOption, ThemeOption } from './settings.models';
+import {
+    CoverSizeOption,
+    DisplayModeOption,
+    ThemeOption,
+} from './settings.models';
 import { markSectionForCheckOnFormEvents } from './settings-section-form-render';
 import { FieldComponent } from '@iptvnator/ui/components/form-field';
 
@@ -70,10 +75,12 @@ export class SettingsAppearanceSectionComponent {
     readonly form = input.required<FormGroup>();
     readonly themeOptions = input.required<ThemeOption[]>();
     readonly coverSizeOptions = input.required<CoverSizeOption[]>();
+    readonly displayModeOptions = input.required<DisplayModeOption[]>();
     readonly selectTheme = output<Theme>();
     readonly selectSystemTheme = output<{ mode: ThemeMode; theme: Theme }>();
     readonly selectThemeAccent = output<ThemeAccent | null>();
     readonly selectCoverSize = output<CoverSize>();
+    readonly selectDisplayMode = output<DisplayMode>();
 
     readonly systemTheme = Theme.SystemTheme;
 

@@ -64,6 +64,7 @@ import { SETTINGS_DEFAULT_SECTION, SettingsSection } from './settings.models';
 import {
     buildSettingsPlayerOptions,
     SETTINGS_COVER_SIZE_OPTIONS,
+    SETTINGS_DISPLAY_MODE_OPTIONS,
     SETTINGS_EPG_VIEW_MODE_OPTIONS,
     SETTINGS_STARTUP_BEHAVIOR_OPTIONS,
     SETTINGS_STARTUP_WINDOW_MODE_OPTIONS,
@@ -259,6 +260,7 @@ export class SettingsComponent
 
     readonly themeOptions = SETTINGS_THEME_OPTIONS;
     readonly coverSizeOptions = SETTINGS_COVER_SIZE_OPTIONS;
+    readonly displayModeOptions = SETTINGS_DISPLAY_MODE_OPTIONS;
     readonly startupBehaviorOptions = SETTINGS_STARTUP_BEHAVIOR_OPTIONS;
     readonly startupWindowModeOptions = SETTINGS_STARTUP_WINDOW_MODE_OPTIONS;
     readonly updateChannelOptions = SETTINGS_UPDATE_CHANNEL_OPTIONS;

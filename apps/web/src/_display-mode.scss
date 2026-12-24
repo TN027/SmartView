@@ -1,0 +1,103 @@
+// Optional wide-screen landscape display modes.
+// STRICT PRESERVATION: Zero rules match when displayMode is 'original'
+// (the root attribute is omitted in Original / Default mode).
+// Preserves the exact SmartView sidebar, menus, colors, fonts, icons,
+// content cards, and player chrome — never introduces a portrait layout or
+// bottom navigation bar.
+
+:root[data-resolved-display-mode='phone-landscape'] {
+    --cover-grid-min-width: 118px;
+    --cover-rail-width: 132px;
+    --cover-gap: 10px;
+    --sv-dm-font-scale: 0.9;
+    --sv-dm-touch-min: 40px;
+
+    body {
+        font-size: 90%;
+        padding-left: env(safe-area-inset-left, 0px);
+        padding-right: env(safe-area-inset-right, 0px);
+        padding-top: env(safe-area-inset-top, 0px);
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    .app-viewport {
+        min-width: 0;
+        overflow-x: auto;
+        overflow-y: auto;
+    }
+
+    button,
+    [role='button'],
+    .mat-mdc-button-base {
+        min-height: var(--sv-dm-touch-min);
+    }
+
+    .cdk-overlay-pane .mat-mdc-dialog-container {
+        max-width: min(92vw, 720px);
+        max-height: 90vh;
+    }
+
+    .settings-content {
+        padding-left: max(12px, env(safe-area-inset-left, 0px));
+        padding-right: max(12px, env(safe-area-inset-right, 0px));
+    }
+
+    .settings-card .setting-item {
+        gap: 10px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+    }
+
+    .theme-switcher {
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+}
+
+:root[data-resolved-display-mode='tablet-landscape'] {
+    --cover-grid-min-width: 140px;
+    --cover-rail-width: 158px;
+    --cover-gap: 14px;
+    --sv-dm-touch-min: 42px;
+
+    body {
+        padding-left: env(safe-area-inset-left, 0px);
+        padding-right: env(safe-area-inset-right, 0px);
+        padding-top: env(safe-area-inset-top, 0px);
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    .app-viewport {
+        min-width: 0;
+    }
+
+    button,
+    [role='button'],
+    .mat-mdc-button-base {
+        min-height: var(--sv-dm-touch-min);
+    }
+
+    .cdk-overlay-pane .mat-mdc-dialog-container {
+        max-width: min(90vw, 860px);
+        max-height: 90vh;
+    }
+
+    .theme-switcher {
+        flex-wrap: wrap;
+    }
+}
+
+:root[data-resolved-display-mode='tv'] {
+    --cover-grid-min-width: 176px;
+    --cover-rail-width: 196px;
+    --cover-gap: 18px;
+
+    .app-viewport {
+        min-width: 0;
+    }
+
+    .cdk-overlay-pane .mat-mdc-dialog-container {
+        max-width: min(88vw, 960px);
+        max-height: 88vh;
+    }
+}

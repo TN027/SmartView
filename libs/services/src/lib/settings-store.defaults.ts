@@ -7,6 +7,7 @@ import {
     normalizeAppLanguage,
     normalizeAppUpdateChannel,
     normalizeDashboardRailsSettings,
+    normalizeDisplayMode,
     normalizeEpgOffsetMinutes,
     normalizeLabsSettings,
     normalizeParentalLockRelockMinutes,
@@ -69,6 +70,7 @@ export const DEFAULT_SETTINGS = {
     embeddedMpvAutoReconnect: true,
     portalConnectivityGuard: true,
     coverSize: 'medium',
+    displayMode: 'original',
     showCoverTitles: true,
     collectionScope: 'switch',
     epgViewMode: 'timeline',
@@ -182,6 +184,7 @@ const nullishDefaults = [
     'embeddedMpvExtraOptions',
     'embeddedMpvScreenResolution',
     'coverSize',
+    'displayMode',
     'epgViewMode',
     'preferUploadedEpgOverXtream',
     'preferEpgChannelLogos',
@@ -210,6 +213,7 @@ export function snapshotSettings(current: Settings) {
             startupWindowMode: normalizeStartupWindowMode(
                 current.startupWindowMode
             ),
+            displayMode: normalizeDisplayMode(current.displayMode),
             updateChannel: normalizeAppUpdateChannel(current.updateChannel),
             epgOffsetMinutes: normalizeEpgOffsetMinutes(
                 current.epgOffsetMinutes

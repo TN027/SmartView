@@ -66,6 +66,7 @@
                             [form]="settingsForm"
                             [themeOptions]="themeOptions"
                             [coverSizeOptions]="coverSizeOptions"
+                            [displayModeOptions]="displayModeOptions"
                             (selectTheme)="form.selectTheme($event)"
                             (selectSystemTheme)="
                                 form.selectSystemTheme(
@@ -75,6 +76,7 @@
                             "
                             (selectThemeAccent)="form.selectThemeAccent($event)"
                             (selectCoverSize)="form.selectCoverSize($event)"
+                            (selectDisplayMode)="form.selectDisplayMode($event)"
                         />
                     }
                     @case ('playback') {

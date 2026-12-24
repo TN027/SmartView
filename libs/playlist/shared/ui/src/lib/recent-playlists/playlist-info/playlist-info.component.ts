@@ -289,7 +289,12 @@ export class PlaylistInfoComponent {
         );
     }
 
+    get isOwnerManaged(): boolean {
+        return Boolean(this.playlist.ownerManaged);
+    }
+
     saveChanges(playlist: PlaylistMeta): Promise<void> {
+        if (this.isOwnerManaged) return Promise.resolve();
         return this.saver.saveChanges(playlist);
     }
 
@@ -338,10 +343,12 @@ export class PlaylistInfoComponent {
     }
 
     exportPlaylist(): Promise<void> {
+        if (this.isOwnerManaged) return Promise.resolve();
         return this.fileActions.exportPlaylist();
     }
 
     copyUrl(): void {
+        if (this.isOwnerManaged) return;
         this.fileActions.copyUrl();
     }
 }

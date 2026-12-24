@@ -1,6 +1,7 @@
 import {
     AppUpdateChannel,
     CoverSize,
+    DisplayMode,
     EpgViewMode,
     StartupBehavior,
     StartupWindowMode,
@@ -50,6 +51,12 @@ export interface UpdateChannelOption {
 
 export interface CoverSizeOption {
     value: CoverSize;
+    icon: string;
+    labelKey: string;
+}
+
+export interface DisplayModeOption {
+    value: DisplayMode;
     icon: string;
     labelKey: string;
 }

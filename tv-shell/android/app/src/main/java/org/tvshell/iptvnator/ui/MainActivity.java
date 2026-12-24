@@ -978,6 +978,25 @@ public class MainActivity extends ComponentActivity {
         }
     }
 
+    /**
+     * Applies optional wide-screen landscape display modes on phones/tablets
+     * without recreating MainActivity (configChanges covers orientation/screenSize)
+     * and without altering Android TV or Original mode behavior.
+     */
+    void setDisplayMode(String mode) {
+        if (tvDevice || mode == null) return;
+        final int targetOrientation =
+            "phone-landscape".equals(mode)
+                || "tablet-landscape".equals(mode)
+                || "auto-landscape".equals(mode)
+                || "tv".equals(mode)
+                ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+        if (getRequestedOrientation() != targetOrientation) {
+            setRequestedOrientation(targetOrientation);
+        }
+    }
+
     void playNative(String id, Object payload) {
         lastNativePlaybackRequestId = id;
         Intent intent = smartViewAuthorized && prefs.nativePlayback() && resumed && pageReady && nativePlaybackId == null

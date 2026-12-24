@@ -101,6 +101,29 @@
                 [subtitle]="sourceSubtitle()"
             >
                 <div class="playlist-info-body">
+                    @if (isOwnerManaged) {
+                        <p
+                            role="status"
+                            data-test-id="playlist-owner-managed-notice"
+                        >
+                            <strong>Managed by SmartView Owner</strong><br />
+                            This IPTV source is configured and updated remotely
+                            by the SmartView owner. Sensitive connection details
+                            cannot be viewed, edited, or exported on this
+                            device.
+                        </p>
+                        <app-field
+                            [label]="
+                                'HOME.PLAYLISTS.INFO_DIALOG.TITLE' | translate
+                            "
+                        >
+                            <input
+                                appFieldControl
+                                [value]="playlist.title"
+                                readonly
+                            />
+                        </app-field>
+                    } @else {
                     <app-field
                         [label]="'HOME.PLAYLISTS.INFO_DIALOG.TITLE' | translate"
                     >
@@ -769,11 +792,16 @@
                             }}
                         </p>
                     }
+                    }
                 </div>
                 <!-- Export is a third action at the footer's start; the decision
              pair (Close, Save) keeps the end. -->
                 <div appDialogFooterStart>
-                    @if (!playlist.serverUrl && !playlist.portalUrl) {
+                    @if (
+                        !isOwnerManaged &&
+                        !playlist.serverUrl &&
+                        !playlist.portalUrl
+                    ) {
                         <button
                             mat-flat-button
                             class="app-dialog__secondary"
@@ -792,6 +820,7 @@
                     <button mat-button mat-dialog-close>
                         {{ 'HOME.PLAYLISTS.INFO_DIALOG.CLOSE' | translate }}
                     </button>
+                    @if (!isOwnerManaged) {
                     <button
                         mat-flat-button
                         type="submit"
@@ -813,6 +842,7 @@
                             ) | translate
                         }}
                     </button>
+                    }
                 </div>
             </app-dialog-shell>
         </fieldset>

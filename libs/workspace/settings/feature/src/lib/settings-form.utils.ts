@@ -11,6 +11,7 @@ import {
 import {
     AppUpdateChannel,
     CoverSize,
+    DisplayMode,
     DEFAULT_APP_UPDATE_CHANNEL,
     DEFAULT_DASHBOARD_RAILS_SETTINGS,
     DEFAULT_TMDB_SETTINGS,
@@ -18,6 +19,7 @@ import {
     Language,
     normalizeAppUpdateChannel,
     normalizeDashboardRailsSettings,
+    normalizeDisplayMode,
     normalizeEmbeddedMpvExtraOptions,
     normalizeExternalPlayerArguments,
     normalizeEpgOffsetMinutes,
@@ -137,6 +139,7 @@ export function createSettingsForm(
         embeddedMpvAutoReconnect: true,
         portalConnectivityGuard: true,
         coverSize: 'medium' as CoverSize,
+        displayMode: 'original' as DisplayMode,
         showCoverTitles: true,
         collectionScope: 'switch' as CollectionScopeSetting,
         ...(supportsEpg
@@ -327,6 +330,7 @@ export function createSettingsFromFormValue(
         embeddedMpvAutoReconnect: value.embeddedMpvAutoReconnect ?? true,
         portalConnectivityGuard: value.portalConnectivityGuard !== false,
         coverSize: value.coverSize ?? 'medium',
+        displayMode: normalizeDisplayMode(value.displayMode),
         showCoverTitles: value.showCoverTitles !== false,
         collectionScope: value.collectionScope === 'all' ? 'all' : 'switch',
         epgEnabled: value.epgEnabled ?? currentSettings.epgEnabled ?? true,

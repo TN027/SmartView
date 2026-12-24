@@ -16,6 +16,7 @@ import {
 } from '@iptvnator/services';
 import {
     CoverSize,
+    DisplayMode,
     EpgViewMode,
     Language,
     Theme,
@@ -250,6 +251,14 @@ export class SettingsFormFacade {
         }
 
         this.patchAndMarkDirty({ coverSize }, 'coverSize');
+    }
+
+    selectDisplayMode(displayMode: DisplayMode): void {
+        if (this.form.value.displayMode === displayMode) {
+            return;
+        }
+
+        this.patchAndMarkDirty({ displayMode }, 'displayMode');
     }
 
     selectEpgViewMode(epgViewMode: EpgViewMode): void {

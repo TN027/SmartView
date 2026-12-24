@@ -9,6 +9,7 @@ export const SETTINGS_CONTROL_SECTIONS: Readonly<Record<string, string>> = {
     systemLightTheme: 'appearance',
     systemDarkTheme: 'appearance',
     coverSize: 'appearance',
+    displayMode: 'appearance',
     showCoverTitles: 'appearance',
     startupBehavior: 'general',
     startupWindowMode: 'general',

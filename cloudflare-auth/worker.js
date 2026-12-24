@@ -14,9 +14,16 @@
  * Optional Encrypted Secrets:
  *   ADMIN_USERNAME                   (Owner login username; defaults to "admin")
  *   ALLOW_ADMIN_BOOTSTRAP            ("true" ONLY during initial first-run setup)
+ *   IPTV_CONFIG_ENCRYPTION_KEY       (32-byte base64 or hex AES-256-GCM key for
+ *                                     owner-managed IPTV configs at rest)
+ *   IPTV_CONFIG_ENCRYPTION_KEY_VERSION (Optional key version label; default "v1")
+ *   IPTV_CONFIG_ENCRYPTION_KEYS_PREV (Optional JSON map {"v1":"<old-key>"} for rotation)
  *
  * Security & Privacy:
- *   - Never accepts or stores IPTV URLs, MACs, credentials, or watch history.
+ *   - Owner-managed IPTV configs are stored ONLY as AES-256-GCM ciphertext with
+ *     unique 12-byte IVs and AAD bound to device_id:source_key. Plaintext
+ *     credentials are never logged in audit logs or returned without auth.
+ *   - Never proxies customer video streams through this Worker.
  *   - All authorization verifications return ECDSA P-256 (ES256) signed payloads.
  *   - Only the PUBLIC JWK (kty, crv, x, y) is ever exposed at /api/auth/public-key.
  *   - Invalidates legacy ULTRA-* activation codes and old session cookies.
@@ -88,6 +95,12 @@ export default {
       }
       if (method === "POST" && path === "/api/device/verify") {
         return await handleDeviceVerify(request, env);
+      }
+      if (method === "POST" && path === "/api/device/iptv-config") {
+        return await handleDeviceIptvConfigFetch(request, env);
+      }
+      if (method === "POST" && path === "/api/device/iptv-config/ack") {
+        return await handleDeviceIptvConfigAck(request, env);
       }
       if (method === "POST" && path === "/api/device/mobile-upload-link") {
         return await handleDeviceMobileUploadLink(request, env, url.origin);
@@ -176,6 +189,24 @@ export default {
         if (method === "POST" && path === "/api/admin/device/reset") {
           return await handleAdminDeviceReset(request, env, session);
         }
+        if (method === "GET" && path === "/api/admin/device/iptv-config") {
+          return await handleAdminGetIptvConfig(url, env);
+        }
+        if (method === "POST" && path === "/api/admin/device/iptv-config/save") {
+          return await handleAdminSaveIptvConfig(request, env, session);
+        }
+        if (method === "POST" && path === "/api/admin/device/iptv-config/toggle") {
+          return await handleAdminToggleIptvConfig(request, env, session);
+        }
+        if (method === "POST" && path === "/api/admin/device/iptv-config/delete") {
+          return await handleAdminDeleteIptvConfig(request, env, session);
+        }
+        if (method === "POST" && path === "/api/admin/device/iptv-config/refresh") {
+          return await handleAdminRefreshIptvConfig(request, env, session);
+        }
+        if (method === "POST" && path === "/api/admin/device/iptv-config/policy") {
+          return await handleAdminIptvPolicy(request, env, session);
+        }
         if (method === "POST" && path === "/api/admin/settings") {
           return await handleAdminUpdateSettings(request, env, session);
         }
@@ -210,18 +241,20 @@ async function handleHealth(env) {
   let dbConnected = false;
   let schemaReady = false;
   let screenshotTableReady = false;
+  let iptvConfigTableReady = false;
   try {
     const ping = await env.MY_DB.prepare("SELECT 1 AS ok").first();
     dbConnected = Boolean(ping && ping.ok === 1);
     if (dbConnected) {
       const tbls = (
         await env.MY_DB.prepare(
-          "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('devices','payment_screenshots','mobile_upload_tokens')"
+          "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('devices','payment_screenshots','mobile_upload_tokens','device_iptv_configs','device_iptv_policies')"
         ).all()
       ).results || [];
       const names = new Set(tbls.map((t) => t.name));
       schemaReady = names.has("devices");
       screenshotTableReady = names.has("payment_screenshots") && names.has("mobile_upload_tokens");
+      iptvConfigTableReady = names.has("device_iptv_configs") && names.has("device_iptv_policies");
     }
   } catch (_) {
     dbConnected = false;
@@ -237,6 +270,16 @@ async function handleHealth(env) {
     signingConfigured = false;
   }
 
+  let iptvEncryptionConfigured = false;
+  try {
+    if (env.IPTV_CONFIG_ENCRYPTION_KEY) {
+      await importAesGcmKey(env.IPTV_CONFIG_ENCRYPTION_KEY);
+      iptvEncryptionConfigured = true;
+    }
+  } catch (_) {
+    iptvEncryptionConfigured = false;
+  }
+
   const ok = dbConnected && schemaReady;
   return jsonResponse(
     {
@@ -248,6 +291,8 @@ async function handleHealth(env) {
       database: dbConnected ? "connected" : "error",
       schema_ready: schemaReady,
       smartview_migration_ready: screenshotTableReady,
+      iptv_config_migration_ready: iptvConfigTableReady,
+      iptv_encryption_configured: iptvEncryptionConfigured,
       signing_configured: signingConfigured,
       timestamp: new Date().toISOString()
     },
@@ -1292,7 +1337,11 @@ async function handleAdminDevices(url, env) {
       (SELECT p.id FROM payments p WHERE p.device_id = d.device_id ORDER BY p.id DESC LIMIT 1) AS latest_payment_id,
       (SELECT p.payment_reference FROM payments p WHERE p.device_id = d.device_id ORDER BY p.id DESC LIMIT 1) AS latest_payment_ref,
       (SELECT p.status FROM payments p WHERE p.device_id = d.device_id ORDER BY p.id DESC LIMIT 1) AS latest_payment_status,
-      (SELECT p.screenshot_id FROM payments p WHERE p.device_id = d.device_id AND p.screenshot_id IS NOT NULL ORDER BY p.id DESC LIMIT 1) AS latest_screenshot_id
+      (SELECT p.screenshot_id FROM payments p WHERE p.device_id = d.device_id AND p.screenshot_id IS NOT NULL ORDER BY p.id DESC LIMIT 1) AS latest_screenshot_id,
+      COALESCE((SELECT COUNT(*) FROM device_iptv_configs c WHERE c.device_id = d.device_id), 0) AS iptv_source_count,
+      COALESCE((SELECT COUNT(*) FROM device_iptv_configs c WHERE c.device_id = d.device_id AND c.enabled = 1), 0) AS iptv_enabled_count,
+      COALESCE((SELECT pol.config_revision FROM device_iptv_policies pol WHERE pol.device_id = d.device_id), 0) AS iptv_config_revision,
+      (SELECT MAX(c.last_synced_at) FROM device_iptv_configs c WHERE c.device_id = d.device_id) AS iptv_last_synced_at
     FROM devices d
     LEFT JOIN licenses l ON l.active_device_id = d.device_id
     WHERE 1=1
@@ -1718,6 +1767,8 @@ async function handleAdminDeviceDelete(request, env, session) {
   if (!dev) return jsonResponse({ ok: false, error: "Device not found." }, 404);
 
   await env.MY_DB.batch([
+    env.MY_DB.prepare("DELETE FROM device_iptv_configs WHERE device_id = ?").bind(deviceId),
+    env.MY_DB.prepare("DELETE FROM device_iptv_policies WHERE device_id = ?").bind(deviceId),
     env.MY_DB.prepare("DELETE FROM mobile_upload_tokens WHERE device_id = ?").bind(deviceId),
     env.MY_DB.prepare("DELETE FROM payment_screenshots WHERE device_id = ?").bind(deviceId),
     env.MY_DB.prepare("DELETE FROM payments WHERE device_id = ?").bind(deviceId),
@@ -1921,6 +1972,631 @@ async function handleAdminAuditLogs(url, env) {
     ).bind(limit).all()
   ).results || [];
   return jsonResponse({ ok: true, logs: rows });
+}
+
+// ============================================================================
+// Owner-Managed IPTV Configuration (AES-256-GCM at rest + Signed Retrieval)
+// ============================================================================
+
+async function importAesGcmKey(rawKey) {
+  if (!rawKey || typeof rawKey !== "string") {
+    throw new Error("IPTV_CONFIG_ENCRYPTION_KEY is not configured.");
+  }
+  const trimmed = rawKey.trim();
+  let bytes;
+  if (/^[0-9a-fA-F]{64}$/.test(trimmed)) {
+    bytes = new Uint8Array(32);
+    for (let i = 0; i < 32; i++) {
+      bytes[i] = parseInt(trimmed.slice(i * 2, i * 2 + 2), 16);
+    }
+  } else {
+    bytes = base64ToBytes(trimmed);
+  }
+  if (!bytes || bytes.byteLength !== 32) {
+    throw new Error("IPTV_CONFIG_ENCRYPTION_KEY must be a 32-byte base64 or 64-char hex key.");
+  }
+  return await crypto.subtle.importKey(
+    "raw",
+    bytes,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"]
+  );
+}
+
+function getActiveEncryptionKeyVersion(env) {
+  return cleanStr(env.IPTV_CONFIG_ENCRYPTION_KEY_VERSION, 16) || "v1";
+}
+
+async function resolveDecryptKeyForVersion(env, keyVersion) {
+  const activeVersion = getActiveEncryptionKeyVersion(env);
+  if (!keyVersion || keyVersion === activeVersion) {
+    return await importAesGcmKey(env.IPTV_CONFIG_ENCRYPTION_KEY);
+  }
+  if (env.IPTV_CONFIG_ENCRYPTION_KEYS_PREV) {
+    try {
+      const map = JSON.parse(env.IPTV_CONFIG_ENCRYPTION_KEYS_PREV);
+      if (map && typeof map[keyVersion] === "string") {
+        return await importAesGcmKey(map[keyVersion]);
+      }
+    } catch (_) {
+      // Fall through to error
+    }
+  }
+  throw new Error(`No decryption key available for version ${keyVersion}.`);
+}
+
+async function encryptIptvConfig(env, deviceId, sourceKey, configObj) {
+  const keyVersion = getActiveEncryptionKeyVersion(env);
+  const key = await importAesGcmKey(env.IPTV_CONFIG_ENCRYPTION_KEY);
+  const iv = new Uint8Array(12);
+  crypto.getRandomValues(iv);
+  const aad = new TextEncoder().encode(`${deviceId}:${sourceKey}`);
+  const plaintext = new TextEncoder().encode(JSON.stringify(configObj));
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: aad },
+    key,
+    plaintext
+  );
+  return {
+    configEncrypted: bytesToBase64Url(new Uint8Array(ciphertext)),
+    configIv: bytesToBase64Url(iv),
+    keyVersion
+  };
+}
+
+async function decryptIptvConfig(env, deviceId, sourceKey, configEncrypted, configIv, keyVersion) {
+  const key = await resolveDecryptKeyForVersion(env, keyVersion);
+  const iv = base64ToBytes(configIv);
+  const ct = base64ToBytes(configEncrypted);
+  const aad = new TextEncoder().encode(`${deviceId}:${sourceKey}`);
+  const plaintext = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv, additionalData: aad },
+    key,
+    ct
+  );
+  return JSON.parse(new TextDecoder().decode(new Uint8Array(plaintext)));
+}
+
+function isValidHttpUrl(raw) {
+  if (!raw || typeof raw !== "string") return false;
+  try {
+    const u = new URL(raw.trim());
+    return u.protocol === "http:" || u.protocol === "https:";
+  } catch (_) {
+    return false;
+  }
+}
+
+function sanitizeSourceKey(raw) {
+  const cleaned = cleanStr(raw, 64).replace(/[^a-zA-Z0-9_-]/g, "");
+  return cleaned.length >= 6 ? cleaned : "";
+}
+
+function validateAndNormalizeIptvConfig(sourceType, rawConfig) {
+  if (!rawConfig || typeof rawConfig !== "object") {
+    return { error: "Configuration details are required." };
+  }
+  const displayName = cleanStr(rawConfig.displayName || rawConfig.title, 120);
+  if (!displayName) {
+    return { error: "Source display name is required." };
+  }
+
+  if (sourceType === "stalker") {
+    const portalUrl = cleanStr(rawConfig.portalUrl, 500);
+    const macAddress = cleanStr(rawConfig.macAddress, 32);
+    if (!isValidHttpUrl(portalUrl)) {
+      return { error: "Valid http:// or https:// Stalker Portal URL is required." };
+    }
+    if (!macAddress || macAddress.length < 12) {
+      return { error: "Valid MAC address is required for Stalker Portal." };
+    }
+    return {
+      displayName,
+      config: {
+        displayName,
+        portalUrl,
+        macAddress,
+        isFullStalkerPortal: rawConfig.isFullStalkerPortal !== false,
+        stalkerSerialNumber: cleanStr(rawConfig.stalkerSerialNumber, 120),
+        stalkerDeviceId1: cleanStr(rawConfig.stalkerDeviceId1, 160),
+        stalkerDeviceId2: cleanStr(rawConfig.stalkerDeviceId2, 160),
+        stalkerSignature1: cleanStr(rawConfig.stalkerSignature1, 256),
+        stalkerSignature2: cleanStr(rawConfig.stalkerSignature2, 256),
+        username: cleanStr(rawConfig.username, 160),
+        password: cleanStr(rawConfig.password, 200),
+        userAgent: cleanStr(rawConfig.userAgent, 300),
+        referrer: cleanStr(rawConfig.referrer, 400),
+        origin: cleanStr(rawConfig.origin, 300)
+      }
+    };
+  }
+
+  if (sourceType === "xtream") {
+    const serverUrl = cleanStr(rawConfig.serverUrl, 500);
+    const username = cleanStr(rawConfig.username, 160);
+    const password = cleanStr(rawConfig.password, 200);
+    if (!isValidHttpUrl(serverUrl)) {
+      return { error: "Valid http:// or https:// Xtream server URL is required." };
+    }
+    if (!username || !password) {
+      return { error: "Username and password are required for Xtream Codes." };
+    }
+    return {
+      displayName,
+      config: {
+        displayName,
+        serverUrl,
+        username,
+        password,
+        userAgent: cleanStr(rawConfig.userAgent, 300)
+      }
+    };
+  }
+
+  if (sourceType === "m3u") {
+    const url = cleanStr(rawConfig.url, 1000);
+    if (!isValidHttpUrl(url)) {
+      return { error: "Valid http:// or https:// M3U playlist URL is required." };
+    }
+    const epgUrl = cleanStr(rawConfig.epgUrl, 1000);
+    if (epgUrl && !isValidHttpUrl(epgUrl)) {
+      return { error: "EPG URL must start with http:// or https://." };
+    }
+    return {
+      displayName,
+      config: {
+        displayName,
+        url,
+        epgUrls: epgUrl ? [epgUrl] : [],
+        userAgent: cleanStr(rawConfig.userAgent, 300),
+        referrer: cleanStr(rawConfig.referrer, 400),
+        origin: cleanStr(rawConfig.origin, 300),
+        autoRefresh: rawConfig.autoRefresh !== false
+      }
+    };
+  }
+
+  return { error: "Unsupported source type. Use stalker, xtream, or m3u." };
+}
+
+async function ensureAndBumpDeviceIptvPolicy(env, deviceId, actor) {
+  const nowIso = new Date().toISOString();
+  await env.MY_DB.prepare(
+    `INSERT INTO device_iptv_policies (device_id, managed_only, config_revision, updated_by, updated_at)
+     VALUES (?, 0, 1, ?, ?)
+     ON CONFLICT(device_id) DO UPDATE SET
+       config_revision = device_iptv_policies.config_revision + 1,
+       updated_by = excluded.updated_by,
+       updated_at = excluded.updated_at`
+  ).bind(deviceId, actor, nowIso).run();
+  const row = await env.MY_DB.prepare(
+    "SELECT managed_only, config_revision, refresh_requested_at FROM device_iptv_policies WHERE device_id = ?"
+  ).bind(deviceId).first();
+  return row || { managed_only: 0, config_revision: 1, refresh_requested_at: null };
+}
+
+async function verifyDeviceChallengeForConfig(env, body) {
+  const deviceId = cleanStr(body.device_id, 128);
+  const nonce = cleanStr(body.nonce, 128);
+  const challengeSignatureB64 = cleanStr(body.challenge_signature, 512);
+  if (!isValidDeviceId(deviceId) || !nonce || !challengeSignatureB64) {
+    return { errorResponse: jsonResponse({ ok: false, error: "device_id, nonce, and challenge_signature are required." }, 400, true) };
+  }
+  const device = await env.MY_DB.prepare(
+    "SELECT device_id, public_key_spki FROM devices WHERE device_id = ?"
+  ).bind(deviceId).first();
+  if (!device) {
+    return { errorResponse: jsonResponse({ ok: false, error: "Device not registered." }, 404, true) };
+  }
+  const nowMs = Date.now();
+  const chal = await env.MY_DB.prepare(
+    "SELECT nonce, device_id, expires_at, used FROM device_challenges WHERE nonce = ?"
+  ).bind(nonce).first();
+  if (!chal || chal.device_id !== deviceId || chal.used !== 0 || chal.expires_at < nowMs) {
+    return { errorResponse: jsonResponse({ ok: false, error: "Challenge expired or invalid." }, 401, true) };
+  }
+  const consumeRes = await env.MY_DB.prepare(
+    "UPDATE device_challenges SET used = 1 WHERE nonce = ? AND used = 0"
+  ).bind(nonce).run();
+  if (!consumeRes.meta || consumeRes.meta.changes !== 1) {
+    return { errorResponse: jsonResponse({ ok: false, error: "Challenge replay rejected." }, 401, true) };
+  }
+  const sigValid = await verifyDeviceSignature(device.public_key_spki, `${deviceId}:${nonce}`, challengeSignatureB64);
+  if (!sigValid) {
+    return { errorResponse: jsonResponse({ ok: false, error: "Device signature verification failed." }, 401, true) };
+  }
+  const eff = await resolveDeviceStatus(env, deviceId, nowMs);
+  if (eff.effectiveStatus !== "ACTIVE") {
+    return {
+      errorResponse: jsonResponse(
+        { ok: false, license_status: eff.effectiveStatus, error: "Device is not authorized for IPTV configuration." },
+        403,
+        true
+      )
+    };
+  }
+  return { deviceId, nowMs };
+}
+
+async function handleDeviceIptvConfigFetch(request, env) {
+  const ip = getClientIp(request);
+  if (!(await checkRateLimit(env, `cfg:${ip}`, 60, 300))) {
+    return jsonResponse({ ok: false, error: "Too many configuration sync requests." }, 429, true);
+  }
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400, true);
+
+  const auth = await verifyDeviceChallengeForConfig(env, body);
+  if (auth.errorResponse) return auth.errorResponse;
+  const { deviceId } = auth;
+
+  const knownRevision = Number.isFinite(Number(body.known_revision))
+    ? Number(body.known_revision)
+    : -1;
+
+  const policy = await env.MY_DB.prepare(
+    "SELECT managed_only, config_revision, refresh_requested_at FROM device_iptv_policies WHERE device_id = ?"
+  ).bind(deviceId).first();
+  const configRevision = policy ? Number(policy.config_revision || 0) : 0;
+  const managedOnly = Boolean(policy && policy.managed_only === 1);
+
+  if (knownRevision >= 0 && knownRevision === configRevision) {
+    return jsonResponse(
+      { ok: true, unchanged: true, config_revision: configRevision, managed_only: managedOnly },
+      200,
+      true
+    );
+  }
+
+  const rows = (
+    await env.MY_DB.prepare(
+      `SELECT source_key, source_type, display_name, enabled, revision,
+              config_encrypted, config_iv, key_version
+       FROM device_iptv_configs
+       WHERE device_id = ? AND enabled = 1
+       ORDER BY id ASC`
+    ).bind(deviceId).all()
+  ).results || [];
+
+  if (rows.length > 0 && !env.IPTV_CONFIG_ENCRYPTION_KEY) {
+    return jsonResponse({ ok: false, error: "Configuration encryption key is not configured on server." }, 503, true);
+  }
+
+  const sources = [];
+  for (const row of rows) {
+    try {
+      const cfg = await decryptIptvConfig(
+        env,
+        deviceId,
+        row.source_key,
+        row.config_encrypted,
+        row.config_iv,
+        row.key_version
+      );
+      sources.push({
+        source_key: row.source_key,
+        source_type: row.source_type,
+        display_name: row.display_name,
+        revision: row.revision,
+        config: cfg
+      });
+    } catch (_) {
+      return jsonResponse({ ok: false, error: "Could not decrypt assigned IPTV configuration." }, 500, true);
+    }
+  }
+
+  return jsonResponse(
+    {
+      ok: true,
+      unchanged: false,
+      config_revision: configRevision,
+      managed_only: managedOnly,
+      sources
+    },
+    200,
+    true
+  );
+}
+
+async function handleDeviceIptvConfigAck(request, env) {
+  const ip = getClientIp(request);
+  if (!(await checkRateLimit(env, `cfgack:${ip}`, 60, 300))) {
+    return jsonResponse({ ok: false, error: "Too many sync acknowledgements." }, 429, true);
+  }
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400, true);
+
+  const auth = await verifyDeviceChallengeForConfig(env, body);
+  if (auth.errorResponse) return auth.errorResponse;
+  const { deviceId } = auth;
+
+  const appliedRevision = Number(body.applied_revision || 0);
+  const status = cleanStr(body.status, 16).toUpperCase() === "ERROR" ? "ERROR" : "SYNCED";
+  const errorMsg = status === "ERROR" ? cleanStr(body.error_message, 240) : "";
+  const nowIso = new Date().toISOString();
+
+  await env.MY_DB.prepare(
+    `UPDATE device_iptv_configs
+     SET last_synced_revision = CASE WHEN enabled = 1 THEN ? ELSE last_synced_revision END,
+         last_synced_at = CASE WHEN enabled = 1 THEN ? ELSE last_synced_at END,
+         sync_status = CASE WHEN enabled = 1 THEN ? ELSE 'DISABLED' END,
+         sync_error = CASE WHEN enabled = 1 THEN ? ELSE '' END
+     WHERE device_id = ?`
+  ).bind(appliedRevision, nowIso, status, errorMsg, deviceId).run();
+
+  return jsonResponse({ ok: true, applied_revision: appliedRevision, sync_status: status }, 200, true);
+}
+
+async function handleAdminGetIptvConfig(url, env) {
+  const deviceId = cleanStr(url.searchParams.get("device_id"), 128);
+  if (!isValidDeviceId(deviceId)) {
+    return jsonResponse({ ok: false, error: "Valid device_id is required." }, 400);
+  }
+  const device = await env.MY_DB.prepare(
+    "SELECT device_id, activation_code, status, device_model, platform, customer_name FROM devices WHERE device_id = ?"
+  ).bind(deviceId).first();
+  if (!device) {
+    return jsonResponse({ ok: false, error: "Device not found." }, 404);
+  }
+  const policy = await env.MY_DB.prepare(
+    "SELECT managed_only, config_revision, refresh_requested_at, updated_at FROM device_iptv_policies WHERE device_id = ?"
+  ).bind(deviceId).first();
+  const rows = (
+    await env.MY_DB.prepare(
+      `SELECT id, source_key, source_type, display_name, enabled, revision,
+              config_encrypted, config_iv, key_version, last_synced_revision,
+              last_synced_at, sync_status, sync_error, updated_by, updated_at
+       FROM device_iptv_configs
+       WHERE device_id = ?
+       ORDER BY id ASC`
+    ).bind(deviceId).all()
+  ).results || [];
+
+  const encryptionReady = Boolean(env.IPTV_CONFIG_ENCRYPTION_KEY);
+  const sources = [];
+  for (const row of rows) {
+    let config = null;
+    let decryptError = "";
+    if (encryptionReady) {
+      try {
+        config = await decryptIptvConfig(
+          env,
+          deviceId,
+          row.source_key,
+          row.config_encrypted,
+          row.config_iv,
+          row.key_version
+        );
+      } catch (_) {
+        decryptError = "Could not decrypt with current key.";
+      }
+    } else {
+      decryptError = "IPTV_CONFIG_ENCRYPTION_KEY secret is not configured.";
+    }
+    sources.push({
+      id: row.id,
+      source_key: row.source_key,
+      source_type: row.source_type,
+      display_name: row.display_name,
+      enabled: row.enabled === 1,
+      revision: row.revision,
+      key_version: row.key_version,
+      last_synced_revision: row.last_synced_revision,
+      last_synced_at: row.last_synced_at,
+      sync_status: row.sync_status,
+      sync_error: row.sync_error,
+      updated_by: row.updated_by,
+      updated_at: row.updated_at,
+      config,
+      decrypt_error: decryptError
+    });
+  }
+
+  return jsonResponse({
+    ok: true,
+    encryption_configured: encryptionReady,
+    device,
+    policy: {
+      managed_only: Boolean(policy && policy.managed_only === 1),
+      config_revision: policy ? Number(policy.config_revision || 0) : 0,
+      refresh_requested_at: policy ? policy.refresh_requested_at : null,
+      updated_at: policy ? policy.updated_at : null
+    },
+    sources
+  });
+}
+
+async function handleAdminSaveIptvConfig(request, env, session) {
+  if (!env.IPTV_CONFIG_ENCRYPTION_KEY) {
+    return jsonResponse(
+      { ok: false, error: "Set Cloudflare Worker secret IPTV_CONFIG_ENCRYPTION_KEY before saving IPTV configurations." },
+      503
+    );
+  }
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+
+  const deviceId = cleanStr(body.device_id, 128);
+  const sourceType = cleanStr(body.source_type, 16).toLowerCase();
+  const enabled = body.enabled !== false;
+  if (!isValidDeviceId(deviceId)) {
+    return jsonResponse({ ok: false, error: "Valid device_id is required." }, 400);
+  }
+  const device = await env.MY_DB.prepare(
+    "SELECT device_id, activation_code FROM devices WHERE device_id = ?"
+  ).bind(deviceId).first();
+  if (!device) {
+    return jsonResponse({ ok: false, error: "Device not found." }, 404);
+  }
+
+  const validated = validateAndNormalizeIptvConfig(sourceType, body.config);
+  if (validated.error) {
+    return jsonResponse({ ok: false, error: validated.error }, 400);
+  }
+
+  const existingKey = sanitizeSourceKey(body.source_key);
+  const sourceKey = existingKey || `src_${randomHex(8)}`;
+  const existingRow = await env.MY_DB.prepare(
+    "SELECT id, revision FROM device_iptv_configs WHERE device_id = ? AND source_key = ?"
+  ).bind(deviceId, sourceKey).first();
+
+  const encrypted = await encryptIptvConfig(env, deviceId, sourceKey, validated.config);
+  const nowIso = new Date().toISOString();
+  const nextRevision = existingRow ? Number(existingRow.revision || 0) + 1 : 1;
+  const syncStatus = enabled ? "PENDING" : "DISABLED";
+
+  if (existingRow) {
+    await env.MY_DB.prepare(
+      `UPDATE device_iptv_configs
+       SET source_type = ?, display_name = ?, enabled = ?, revision = ?,
+           config_encrypted = ?, config_iv = ?, key_version = ?,
+           sync_status = ?, sync_error = '', updated_by = ?, updated_at = ?
+       WHERE id = ? AND device_id = ?`
+    ).bind(
+      sourceType, validated.displayName, enabled ? 1 : 0, nextRevision,
+      encrypted.configEncrypted, encrypted.configIv, encrypted.keyVersion,
+      syncStatus, session.username, nowIso, existingRow.id, deviceId
+    ).run();
+  } else {
+    await env.MY_DB.prepare(
+      `INSERT INTO device_iptv_configs (
+         device_id, source_key, source_type, display_name, enabled, revision,
+         config_encrypted, config_iv, key_version, sync_status, updated_by, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      deviceId, sourceKey, sourceType, validated.displayName, enabled ? 1 : 0, nextRevision,
+      encrypted.configEncrypted, encrypted.configIv, encrypted.keyVersion,
+      syncStatus, session.username, nowIso, nowIso
+    ).run();
+  }
+
+  const policy = await ensureAndBumpDeviceIptvPolicy(env, deviceId, session.username);
+  // NEVER write URLs, MACs, usernames, passwords, or device IDs into audit logs.
+  await writeAuditLog(
+    env,
+    session.username,
+    existingRow ? "IPTV_CONFIG_UPDATED" : "IPTV_CONFIG_CREATED",
+    deviceId,
+    "",
+    `Type=${sourceType} Source=${sourceKey} Rev=${nextRevision} Enabled=${enabled ? "YES" : "NO"}`,
+    getClientIp(request)
+  );
+  return jsonResponse({
+    ok: true,
+    source_key: sourceKey,
+    revision: nextRevision,
+    config_revision: policy.config_revision
+  });
+}
+
+async function handleAdminToggleIptvConfig(request, env, session) {
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+  const deviceId = cleanStr(body.device_id, 128);
+  const sourceKey = sanitizeSourceKey(body.source_key);
+  const enabled = Boolean(body.enabled);
+  if (!isValidDeviceId(deviceId) || !sourceKey) {
+    return jsonResponse({ ok: false, error: "device_id and source_key are required." }, 400);
+  }
+  const nowIso = new Date().toISOString();
+  const res = await env.MY_DB.prepare(
+    `UPDATE device_iptv_configs
+     SET enabled = ?, revision = revision + 1, sync_status = ?, updated_by = ?, updated_at = ?
+     WHERE device_id = ? AND source_key = ?`
+  ).bind(enabled ? 1 : 0, enabled ? "PENDING" : "DISABLED", session.username, nowIso, deviceId, sourceKey).run();
+  if (!res.meta || res.meta.changes !== 1) {
+    return jsonResponse({ ok: false, error: "IPTV source not found." }, 404);
+  }
+  const policy = await ensureAndBumpDeviceIptvPolicy(env, deviceId, session.username);
+  await writeAuditLog(
+    env,
+    session.username,
+    enabled ? "IPTV_CONFIG_ENABLED" : "IPTV_CONFIG_DISABLED",
+    deviceId,
+    "",
+    `Source=${sourceKey} PolicyRev=${policy.config_revision}`,
+    getClientIp(request)
+  );
+  return jsonResponse({ ok: true, enabled, config_revision: policy.config_revision });
+}
+
+async function handleAdminDeleteIptvConfig(request, env, session) {
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+  const deviceId = cleanStr(body.device_id, 128);
+  const sourceKey = sanitizeSourceKey(body.source_key);
+  if (!isValidDeviceId(deviceId) || !sourceKey || body.confirm !== true) {
+    return jsonResponse({ ok: false, error: "device_id, source_key, and confirm=true are required." }, 400);
+  }
+  const res = await env.MY_DB.prepare(
+    "DELETE FROM device_iptv_configs WHERE device_id = ? AND source_key = ?"
+  ).bind(deviceId, sourceKey).run();
+  if (!res.meta || res.meta.changes !== 1) {
+    return jsonResponse({ ok: false, error: "IPTV source not found." }, 404);
+  }
+  const policy = await ensureAndBumpDeviceIptvPolicy(env, deviceId, session.username);
+  await writeAuditLog(
+    env,
+    session.username,
+    "IPTV_CONFIG_DELETED",
+    deviceId,
+    "",
+    `Deleted source=${sourceKey} PolicyRev=${policy.config_revision}`,
+    getClientIp(request)
+  );
+  return jsonResponse({ ok: true, deleted_source_key: sourceKey, config_revision: policy.config_revision });
+}
+
+async function handleAdminRefreshIptvConfig(request, env, session) {
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+  const deviceId = cleanStr(body.device_id, 128);
+  if (!isValidDeviceId(deviceId)) {
+    return jsonResponse({ ok: false, error: "Valid device_id is required." }, 400);
+  }
+  const nowIso = new Date().toISOString();
+  const policy = await ensureAndBumpDeviceIptvPolicy(env, deviceId, session.username);
+  await env.MY_DB.prepare(
+    "UPDATE device_iptv_policies SET refresh_requested_at = ?, updated_at = ? WHERE device_id = ?"
+  ).bind(nowIso, nowIso, deviceId).run();
+  await env.MY_DB.prepare(
+    "UPDATE device_iptv_configs SET sync_status = 'PENDING' WHERE device_id = ? AND enabled = 1"
+  ).bind(deviceId).run();
+  await writeAuditLog(
+    env,
+    session.username,
+    "IPTV_CONFIG_REFRESH_REQUESTED",
+    deviceId,
+    "",
+    `PolicyRev=${policy.config_revision}`,
+    getClientIp(request)
+  );
+  return jsonResponse({ ok: true, config_revision: policy.config_revision, refresh_requested_at: nowIso });
+}
+
+async function handleAdminIptvPolicy(request, env, session) {
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+  const deviceId = cleanStr(body.device_id, 128);
+  const managedOnly = Boolean(body.managed_only);
+  if (!isValidDeviceId(deviceId)) {
+    return jsonResponse({ ok: false, error: "Valid device_id is required." }, 400);
+  }
+  const policy = await ensureAndBumpDeviceIptvPolicy(env, deviceId, session.username);
+  await env.MY_DB.prepare(
+    "UPDATE device_iptv_policies SET managed_only = ? WHERE device_id = ?"
+  ).bind(managedOnly ? 1 : 0, deviceId).run();
+  await writeAuditLog(
+    env,
+    session.username,
+    "IPTV_POLICY_UPDATED",
+    deviceId,
+    "",
+    `ManagedOnly=${managedOnly ? "ON" : "OFF"} PolicyRev=${policy.config_revision}`,
+    getClientIp(request)
+  );
+  return jsonResponse({ ok: true, managed_only: managedOnly, config_revision: policy.config_revision });
 }
 
 // ============================================================================
@@ -2858,6 +3534,271 @@ function renderAdminHtml() {
     });
   }
 
+  function openIptvConfigModal(d) {
+    openModal("IPTV Configuration: " + d.activation_code, async (box) => {
+      box.style.maxWidth = "680px";
+      const idNote = mk("div", "Activation Code: " + d.activation_code + "  ·  Device ID: " + d.device_id, "muted mono");
+      idNote.style.marginBottom = "8px";
+      const statusEl = mk("div", "Loading encrypted configuration...", "muted");
+      const bodyWrap = mk("div", "");
+      const closeBtn = mk("button", "Close");
+      closeBtn.style.marginTop = "14px";
+      closeBtn.addEventListener("click", () => {
+        box.style.maxWidth = "";
+        closeModal();
+      });
+      box.appendChild(idNote);
+      box.appendChild(statusEl);
+      box.appendChild(bodyWrap);
+      box.appendChild(closeBtn);
+
+      let editingKey = "";
+      async function refreshPanel() {
+        clearEl(bodyWrap);
+        statusEl.textContent = "Loading...";
+        let resp;
+        try {
+          resp = await api("/api/admin/device/iptv-config?device_id=" + encodeURIComponent(d.device_id));
+        } catch (err) {
+          statusEl.textContent = "Error: " + err.message;
+          return;
+        }
+        statusEl.textContent = resp.encryption_configured
+          ? ("Encrypted at rest (AES-256-GCM) · Config Rev: " + (resp.policy?.config_revision || 0) + (resp.policy?.refresh_requested_at ? " · Refresh pending" : ""))
+          : "WARNING: Set Cloudflare secret IPTV_CONFIG_ENCRYPTION_KEY before saving IPTV sources.";
+
+        // Optional managed-only policy (disabled by default) + Force Refresh
+        const polBar = mk("div", "", "row");
+        polBar.style.margin = "10px 0 14px";
+        const polBtn = mk("button", resp.policy?.managed_only ? "Managed-Only: ON (click to disable)" : "Managed-Only: OFF (default)", resp.policy?.managed_only ? "warn" : "");
+        polBtn.addEventListener("click", async () => {
+          await api("/api/admin/device/iptv-config/policy", "POST", {
+            device_id: d.device_id,
+            managed_only: !(resp.policy?.managed_only)
+          });
+          showToast("Managed-only policy updated.");
+          await refreshPanel();
+          await loadDevices();
+        });
+        const refBtn = mk("button", "Request Sync Refresh", "");
+        refBtn.addEventListener("click", async () => {
+          await api("/api/admin/device/iptv-config/refresh", "POST", { device_id: d.device_id });
+          showToast("Configuration refresh requested for customer device.");
+          await refreshPanel();
+          await loadDevices();
+        });
+        polBar.appendChild(polBtn);
+        polBar.appendChild(refBtn);
+        bodyWrap.appendChild(polBar);
+
+        // Existing assigned sources
+        const list = resp.sources || [];
+        const listTitle = mk("div", "Assigned Sources (" + list.length + ")", "");
+        listTitle.style.fontWeight = "600";
+        listTitle.style.marginBottom = "6px";
+        bodyWrap.appendChild(listTitle);
+
+        if (!list.length) {
+          bodyWrap.appendChild(mk("div", "No owner-managed IPTV sources assigned to this device yet.", "muted"));
+        } else {
+          list.forEach((src) => {
+            const card = mk("div", "", "kpi");
+            card.style.marginBottom = "8px";
+            const head = mk("div", src.display_name + " [" + src.source_type.toUpperCase() + "] · " + (src.enabled ? "ENABLED" : "DISABLED") + " · " + src.sync_status, "");
+            head.style.fontWeight = "600";
+            card.appendChild(head);
+            card.appendChild(mk("div", "Key: " + src.source_key + " · Rev " + src.revision + " · Last sync: " + (src.last_synced_at ? src.last_synced_at.slice(0, 19).replace("T", " ") : "Never"), "muted mono"));
+            if (src.decrypt_error) card.appendChild(mk("div", src.decrypt_error, "muted"));
+            if (src.sync_error) card.appendChild(mk("div", "Last sync error: " + src.sync_error, "muted"));
+            const acts = mk("div", "", "actions");
+            acts.style.marginTop = "8px";
+            const bEdit = mk("button", "Edit / Replace", "primary");
+            bEdit.addEventListener("click", () => populateForm(src));
+            const bToggle = mk("button", src.enabled ? "Disable" : "Enable", src.enabled ? "warn" : "ok");
+            bToggle.addEventListener("click", async () => {
+              await api("/api/admin/device/iptv-config/toggle", "POST", {
+                device_id: d.device_id,
+                source_key: src.source_key,
+                enabled: !src.enabled
+              });
+              showToast(src.enabled ? "Source disabled." : "Source enabled.");
+              await refreshPanel();
+              await loadDevices();
+            });
+            const bDel = mk("button", "Remove", "err");
+            bDel.addEventListener("click", async () => {
+              if (!confirm("Remove IPTV source \"" + src.display_name + "\" from " + d.activation_code + "?")) return;
+              await api("/api/admin/device/iptv-config/delete", "POST", {
+                device_id: d.device_id,
+                source_key: src.source_key,
+                confirm: true
+              });
+              showToast("Source removed.");
+              await refreshPanel();
+              await loadDevices();
+            });
+            acts.appendChild(bEdit);
+            acts.appendChild(bToggle);
+            acts.appendChild(bDel);
+            card.appendChild(acts);
+            bodyWrap.appendChild(card);
+          });
+        }
+
+        // Add / Edit form
+        const formBox = mk("div", "", "kpi");
+        formBox.style.marginTop = "14px";
+        const formHeading = mk("div", "Add New IPTV Source", "");
+        formHeading.style.fontWeight = "600";
+        formBox.appendChild(formHeading);
+
+        const mkField = (labelText, tag = "input", type = "text", placeholder = "") => {
+          const l = mk("label", labelText);
+          const el = document.createElement(tag);
+          if (tag === "input") el.type = type;
+          if (placeholder) el.placeholder = placeholder;
+          return { l, el };
+        };
+
+        const fType = mkField("Source Type", "select");
+        [["stalker", "Stalker Portal"], ["xtream", "Xtream Codes"], ["m3u", "M3U Playlist"]].forEach(([v, t]) => {
+          const o = document.createElement("option"); o.value = v; o.textContent = t; fType.el.appendChild(o);
+        });
+        const fName = mkField("Source Display Name", "input", "text", "e.g. SmartView Live TV");
+        const fPortal = mkField("Portal URL (Stalker)", "input", "url", "http://portal.example.com/stalker_portal/c/");
+        const fMac = mkField("MAC Address (Stalker)", "input", "text", "00:1A:79:XX:XX:XX");
+        const fSerial = mkField("Serial Number (optional)", "input");
+        const fDev1 = mkField("Device ID 1 (optional)", "input");
+        const fDev2 = mkField("Device ID 2 (optional)", "input");
+        const fSig1 = mkField("Signature 1 (optional)", "input");
+        const fSig2 = mkField("Signature 2 (optional)", "input");
+        const fServer = mkField("Server URL (Xtream)", "input", "url", "http://xtream.example.com:8080");
+        const fM3uUrl = mkField("M3U Playlist URL", "input", "url", "https://example.com/playlist.m3u8");
+        const fEpgUrl = mkField("EPG URL (optional)", "input", "url", "https://example.com/epg.xml");
+        const fUser = mkField("Username (required for Xtream / optional for Stalker)", "input");
+        const fPass = mkField("Password (required for Xtream / optional for Stalker)", "input", "password");
+        const fUa = mkField("User-Agent (optional)", "input");
+        const fRef = mkField("Referer (optional)", "input");
+        const fOrigin = mkField("Origin (optional)", "input");
+        const fEnabled = mkField("Source State", "select");
+        [["1", "Enabled"], ["0", "Disabled"]].forEach(([v, t]) => {
+          const o = document.createElement("option"); o.value = v; o.textContent = t; fEnabled.el.appendChild(o);
+        });
+
+        const stalkerFields = [fPortal, fMac, fSerial, fDev1, fDev2, fSig1, fSig2];
+        const xtreamFields = [fServer];
+        const m3uFields = [fM3uUrl, fEpgUrl];
+        const authFields = [fUser, fPass];
+        const headerFields = [fUa, fRef, fOrigin];
+
+        function syncVisibility() {
+          const t = fType.el.value;
+          const toggle = (list, show) => list.forEach((f) => {
+            f.l.classList.toggle("hidden", !show);
+            f.el.classList.toggle("hidden", !show);
+          });
+          toggle(stalkerFields, t === "stalker");
+          toggle(xtreamFields, t === "xtream");
+          toggle(m3uFields, t === "m3u");
+          toggle(authFields, t === "stalker" || t === "xtream");
+          toggle(headerFields, t === "stalker" || t === "m3u");
+        }
+        fType.el.addEventListener("change", syncVisibility);
+
+        function populateForm(src) {
+          editingKey = src.source_key;
+          formHeading.textContent = "Edit IPTV Source: " + src.display_name + " (" + src.source_key + ")";
+          fType.el.value = src.source_type;
+          const c = src.config || {};
+          fName.el.value = src.display_name || c.displayName || "";
+          fPortal.el.value = c.portalUrl || "";
+          fMac.el.value = c.macAddress || "";
+          fSerial.el.value = c.stalkerSerialNumber || "";
+          fDev1.el.value = c.stalkerDeviceId1 || "";
+          fDev2.el.value = c.stalkerDeviceId2 || "";
+          fSig1.el.value = c.stalkerSignature1 || "";
+          fSig2.el.value = c.stalkerSignature2 || "";
+          fServer.el.value = c.serverUrl || "";
+          fM3uUrl.el.value = c.url || "";
+          fEpgUrl.el.value = (Array.isArray(c.epgUrls) && c.epgUrls[0]) || "";
+          fUser.el.value = c.username || "";
+          fPass.el.value = c.password || "";
+          fUa.el.value = c.userAgent || "";
+          fRef.el.value = c.referrer || "";
+          fOrigin.el.value = c.origin || "";
+          fEnabled.el.value = src.enabled ? "1" : "0";
+          syncVisibility();
+        }
+
+        [fType, fName, ...stalkerFields, ...xtreamFields, ...m3uFields, ...authFields, ...headerFields, fEnabled].forEach((f) => {
+          formBox.appendChild(f.l);
+          formBox.appendChild(f.el);
+        });
+        syncVisibility();
+
+        const btnRow = mk("div", "", "row");
+        btnRow.style.marginTop = "14px";
+        const saveBtn = mk("button", "Save Encrypted Source", "ok");
+        const clearBtn = mk("button", "New Source");
+        clearBtn.addEventListener("click", () => {
+          editingKey = "";
+          formHeading.textContent = "Add New IPTV Source";
+          [fName, fPortal, fMac, fSerial, fDev1, fDev2, fSig1, fSig2, fServer, fM3uUrl, fEpgUrl, fUser, fPass, fUa, fRef, fOrigin].forEach((f) => { f.el.value = ""; });
+          fEnabled.el.value = "1";
+        });
+        saveBtn.addEventListener("click", async () => {
+          const t = fType.el.value;
+          const cfg = { displayName: fName.el.value.trim(), userAgent: fUa.el.value.trim() };
+          if (t === "stalker") {
+            cfg.portalUrl = fPortal.el.value.trim();
+            cfg.macAddress = fMac.el.value.trim();
+            cfg.stalkerSerialNumber = fSerial.el.value.trim();
+            cfg.stalkerDeviceId1 = fDev1.el.value.trim();
+            cfg.stalkerDeviceId2 = fDev2.el.value.trim();
+            cfg.stalkerSignature1 = fSig1.el.value.trim();
+            cfg.stalkerSignature2 = fSig2.el.value.trim();
+            cfg.username = fUser.el.value.trim();
+            cfg.password = fPass.el.value;
+            cfg.referrer = fRef.el.value.trim();
+            cfg.origin = fOrigin.el.value.trim();
+            cfg.isFullStalkerPortal = true;
+          } else if (t === "xtream") {
+            cfg.serverUrl = fServer.el.value.trim();
+            cfg.username = fUser.el.value.trim();
+            cfg.password = fPass.el.value;
+          } else {
+            cfg.url = fM3uUrl.el.value.trim();
+            cfg.epgUrl = fEpgUrl.el.value.trim();
+            cfg.referrer = fRef.el.value.trim();
+            cfg.origin = fOrigin.el.value.trim();
+            cfg.autoRefresh = true;
+          }
+          try {
+            await api("/api/admin/device/iptv-config/save", "POST", {
+              device_id: d.device_id,
+              source_key: editingKey,
+              source_type: t,
+              enabled: fEnabled.el.value === "1",
+              config: cfg
+            });
+            editingKey = "";
+            showToast("Encrypted IPTV configuration saved.");
+            await refreshPanel();
+            await loadDevices();
+          } catch (err) {
+            showToast("Error: " + err.message);
+          }
+        });
+        btnRow.appendChild(saveBtn);
+        btnRow.appendChild(clearBtn);
+        formBox.appendChild(btnRow);
+        bodyWrap.appendChild(formBox);
+      }
+
+      await refreshPanel();
+    });
+  }
+
   function openPriceModal(d) {
     openModal("Individual Price: " + d.activation_code, (box) => {
       box.appendChild(mk("div", "Leave blank to use the global default price.", "muted"));
@@ -3003,6 +3944,10 @@ function renderAdminHtml() {
         td4.appendChild(vb);
       }
       if (d.license_key) td4.appendChild(mk("div", d.license_key + " (" + (d.license_type || "") + ")", "muted mono"));
+      if (d.iptv_source_count > 0) {
+        td4.appendChild(mk("div", "IPTV: " + d.iptv_enabled_count + "/" + d.iptv_source_count + " active (rev " + (d.iptv_config_revision || 0) + ")", "muted"));
+        if (d.iptv_last_synced_at) td4.appendChild(mk("div", "Synced: " + String(d.iptv_last_synced_at).slice(0, 16).replace("T", " "), "muted"));
+      }
       tr.appendChild(td4);
 
       const td5 = document.createElement("td");
@@ -3010,6 +3955,8 @@ function renderAdminHtml() {
       const addBtn = (label, cls, fn) => {
         const b = mk("button", label, cls); b.addEventListener("click", fn); act.appendChild(b);
       };
+
+      addBtn("IPTV Config", "primary", () => openIptvConfigModal(d));
 
       if (effStatus !== "ACTIVE") {
         addBtn("Approve", "ok", () => openApproveModal(d, false));

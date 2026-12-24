@@ -31,6 +31,7 @@ import {
 } from '@iptvnator/services';
 import {
     Language,
+    normalizeDisplayMode,
     Settings,
     STORE_KEY,
     Theme,
@@ -47,6 +48,8 @@ import { syncDocumentLanguage } from './services/document-language';
 import { SourceSyncStatusComponent } from './source-sync-status.component';
 import { SmartViewAuthGateComponent } from './auth/smartview-auth-gate.component';
 import { SmartViewAuthService } from './auth/smartview-auth.service';
+import { SmartViewIptvConfigSyncService } from './auth/smartview-iptv-config-sync.service';
+import { resolveDisplayMode } from './display-mode-resolver';
 import { createLogger } from '@iptvnator/shared/logging';
 
 const logger = createLogger('App');
@@ -83,7 +86,9 @@ const logger = createLogger('App');
 export class AppComponent implements OnInit {
     readonly routeReady = signal(false);
     readonly smartViewAuth = inject(SmartViewAuthService);
+    private readonly iptvConfigSync = inject(SmartViewIptvConfigSyncService);
     private authenticatedBooted = false;
+    private displayModeResizeListener: (() => void) | null = null;
     get mountWindowControls() {
         return (
             this.runtime.usesCustomWindowControls &&
@@ -139,6 +144,14 @@ export class AppComponent implements OnInit {
         effect(() => {
             const size = this.settingsStore.coverSize?.() ?? 'medium';
             document.documentElement.dataset.coverSize = size;
+        });
+
+        effect(() => {
+            const mode = normalizeDisplayMode(
+                this.settingsStore.displayMode?.()
+            );
+            this.applyDisplayMode(mode);
+            this.syncDisplayModeResizeListener(mode);
         });
 
         effect(() => {
@@ -206,6 +219,62 @@ export class AppComponent implements OnInit {
     private startAuthenticatedApp(): void {
         this.triggerAutoUpdatePlaylists();
         this.store.dispatch(PlaylistActions.loadPlaylists());
+        void this.iptvConfigSync.syncIfAuthorized();
+    }
+
+    private applyDisplayMode(rawMode: unknown): void {
+        const mode = normalizeDisplayMode(rawMode);
+        const root = document.documentElement;
+        if (mode === 'original') {
+            delete root.dataset.displayMode;
+            delete root.dataset.resolvedDisplayMode;
+        } else {
+            const resolved = resolveDisplayMode(mode, {
+                viewportWidth: window.innerWidth || 0,
+                viewportHeight: window.innerHeight || 0,
+                hasCoarsePointer: Boolean(
+                    window.matchMedia?.('(pointer: coarse)').matches
+                ),
+                hasHoverPointer: Boolean(
+                    window.matchMedia?.('(hover: hover)').matches
+                ),
+                isTvShell:
+                    root.classList.contains('tv-shell') ||
+                    root.classList.contains('android-tv-shell'),
+            });
+            root.dataset.displayMode = mode;
+            root.dataset.resolvedDisplayMode = resolved;
+        }
+        const bridge = (
+            window as unknown as {
+                TvShell?: { postMessage(message: string): void };
+            }
+        ).TvShell;
+        if (typeof bridge?.postMessage === 'function') {
+            try {
+                bridge.postMessage(JSON.stringify(['setDisplayMode', mode]));
+            } catch {
+                // Bridge may be unavailable during teardown.
+            }
+        }
+    }
+
+    private syncDisplayModeResizeListener(mode: string): void {
+        if (this.displayModeResizeListener) {
+            window.removeEventListener(
+                'resize',
+                this.displayModeResizeListener
+            );
+            this.displayModeResizeListener = null;
+        }
+        if (mode !== 'auto-landscape') return;
+        const listener = () => {
+            // Do not abruptly change layout during active fullscreen video playback.
+            if (document.fullscreenElement) return;
+            this.applyDisplayMode('auto-landscape');
+        };
+        this.displayModeResizeListener = listener;
+        window.addEventListener('resize', listener, { passive: true });
     }
 
     /**

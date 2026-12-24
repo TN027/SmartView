@@ -396,4 +396,56 @@
             </div>
         </div>
     </section>
+
+    <section class="settings-section">
+        <div class="settings-section__header">
+            <h2>{{ 'SETTINGS.DISPLAY_MODE' | translate }}</h2>
+        </div>
+        <div class="settings-card">
+            <div
+                class="setting-item setting-item--full-control"
+                data-setting-id="display-mode"
+            >
+                <div class="setting-item__meta">
+                    <div class="setting-item__title">
+                        {{ 'SETTINGS.DISPLAY_MODE' | translate }}
+                    </div>
+                    <p>{{ 'SETTINGS.DISPLAY_MODE_DESCRIPTION' | translate }}</p>
+                </div>
+                <div class="setting-item__control">
+                    <div
+                        class="theme-switcher"
+                        appRadioGroup
+                        [attr.aria-label]="'SETTINGS.DISPLAY_MODE' | translate"
+                        data-test-id="select-display-mode"
+                    >
+                        @for (
+                            option of displayModeOptions();
+                            track option.value
+                        ) {
+                            <button
+                                type="button"
+                                class="theme-switcher__option"
+                                [class.theme-switcher__option--selected]="
+                                    (form().value.displayMode || 'original') ===
+                                    option.value
+                                "
+                                [appRadioOption]="
+                                    (form().value.displayMode || 'original') ===
+                                    option.value
+                                "
+                                [attr.data-test-id]="
+                                    'display-mode-' + option.value
+                                "
+                                (click)="selectDisplayMode.emit(option.value)"
+                            >
+                                <mat-icon>{{ option.icon }}</mat-icon>
+                                <span>{{ option.labelKey | translate }}</span>
+                            </button>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
 </section>

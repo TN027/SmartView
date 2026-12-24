@@ -37,6 +37,11 @@ final class TvShellBridge {
                     activity.setSmartViewAuthorized((Boolean) args.get(1));
                 }
                 break;
+            case "setDisplayMode":
+                if (args.size() > 1 && args.get(1) instanceof String) {
+                    activity.setDisplayMode((String) args.get(1));
+                }
+                break;
             case "playNative":
                 if (args.size() == 3) {
                     String id = stringAt(args, 1);

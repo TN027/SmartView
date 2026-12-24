@@ -445,6 +445,92 @@ export class SmartViewAuthService implements OnDestroy {
         }
     }
 
+    async fetchManagedIptvConfig(knownRevision: number): Promise<{
+        ok: boolean;
+        unchanged?: boolean;
+        config_revision: number;
+        managed_only?: boolean;
+        sources?: unknown[];
+    } | null> {
+        if (!this.identity || !this.unlocked()) return null;
+        const chalRes = await fetch(
+            `${SMARTVIEW_AUTH_API_URL}/api/device/challenge`,
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ device_id: this.identity.deviceId }),
+            }
+        );
+        const chalData = (await chalRes.json().catch(() => ({}))) as {
+            ok?: boolean;
+            nonce?: string;
+        };
+        if (!chalRes.ok || !chalData.ok || !chalData.nonce) return null;
+
+        const sig = await this.signWithDeviceKey(
+            `${this.identity.deviceId}:${chalData.nonce}`
+        );
+        const res = await fetch(
+            `${SMARTVIEW_AUTH_API_URL}/api/device/iptv-config`,
+            {
+                method: 'POST',
+                cache: 'no-store',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    device_id: this.identity.deviceId,
+                    nonce: chalData.nonce,
+                    challenge_signature: sig,
+                    known_revision: knownRevision,
+                }),
+            }
+        );
+        if (!res.ok) return null;
+        return (await res.json().catch(() => null)) as {
+            ok: boolean;
+            unchanged?: boolean;
+            config_revision: number;
+            managed_only?: boolean;
+            sources?: unknown[];
+        } | null;
+    }
+
+    async ackManagedIptvConfig(
+        appliedRevision: number,
+        status: 'SYNCED' | 'ERROR',
+        errorMessage = ''
+    ): Promise<void> {
+        if (!this.identity || !this.unlocked()) return;
+        const chalRes = await fetch(
+            `${SMARTVIEW_AUTH_API_URL}/api/device/challenge`,
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ device_id: this.identity.deviceId }),
+            }
+        );
+        const chalData = (await chalRes.json().catch(() => ({}))) as {
+            ok?: boolean;
+            nonce?: string;
+        };
+        if (!chalRes.ok || !chalData.ok || !chalData.nonce) return;
+
+        const sig = await this.signWithDeviceKey(
+            `${this.identity.deviceId}:${chalData.nonce}`
+        );
+        await fetch(`${SMARTVIEW_AUTH_API_URL}/api/device/iptv-config/ack`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                device_id: this.identity.deviceId,
+                nonce: chalData.nonce,
+                challenge_signature: sig,
+                applied_revision: appliedRevision,
+                status,
+                error_message: errorMessage,
+            }),
+        }).catch(() => undefined);
+    }
+
     ngOnDestroy(): void {
         this.stopPollTimer();
         this.stopReverifyTimer();

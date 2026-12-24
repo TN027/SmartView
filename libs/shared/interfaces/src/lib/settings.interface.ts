@@ -74,6 +74,28 @@ export function normalizeStartupWindowMode(value: unknown): StartupWindowMode {
 
 export type CoverSize = 'small' | 'medium' | 'large';
 
+/** Optional wide-screen display layout mode. Default `'original'` leaves existing UI unchanged. */
+export type DisplayMode =
+    | 'original'
+    | 'auto-landscape'
+    | 'phone-landscape'
+    | 'tablet-landscape'
+    | 'tv';
+
+const DISPLAY_MODES: readonly DisplayMode[] = [
+    'original',
+    'auto-landscape',
+    'phone-landscape',
+    'tablet-landscape',
+    'tv',
+];
+
+export function normalizeDisplayMode(value: unknown): DisplayMode {
+    return DISPLAY_MODES.includes(value as DisplayMode)
+        ? (value as DisplayMode)
+        : 'original';
+}
+
 /** Rendering of the live EPG panel under the player. */
 export type EpgViewMode = 'timeline' | 'list';
 
@@ -303,6 +325,8 @@ export interface Settings {
     portalConnectivityGuard?: boolean;
     /** Cover/poster sizing preset applied across grids and rails */
     coverSize?: CoverSize;
+    /** Optional landscape display mode. Default `'original'` preserves existing layout unchanged. */
+    displayMode?: DisplayMode;
     /**
      * Titles under movie/series covers. Default on; only an explicit false
      * switches VOD, series, favorites and recent grids to a posters-only
