@@ -1,9 +1,12 @@
+import { ClipboardModule } from '@angular/cdk/clipboard';
 import {
     Component,
     computed,
+    DestroyRef,
     inject,
     input,
     output,
+    signal,
     ViewEncapsulation,
     ChangeDetectionStrategy,
 } from '@angular/core';
@@ -36,6 +39,7 @@ interface SettingsUpdateStatusChip {
     selector: 'app-settings-about-section',
     providers: [provideFormFieldDefaults()],
     imports: [
+        ClipboardModule,
         FieldComponent,
         MatButtonModule,
         MatFormFieldModule,
@@ -52,6 +56,10 @@ interface SettingsUpdateStatusChip {
 })
 export class SettingsAboutSectionComponent {
     protected readonly appIcons = APP_ICONS;
+    protected readonly upiId = 'ravipatidar.patel-1@oksbi';
+    protected readonly upiCopied = signal(false);
+    private upiCopyTimer?: ReturnType<typeof setTimeout>;
+    private readonly destroyRef = inject(DestroyRef);
     readonly isDesktop = input(false);
     readonly version = input<string | undefined>();
     readonly buildCommit = input<string | undefined>();
@@ -79,6 +87,16 @@ export class SettingsAboutSectionComponent {
         // Parent patches (Discard, backup import) change the form outside
         // this OnPush section's events.
         markSectionForCheckOnFormEvents(this.form);
+        this.destroyRef.onDestroy(() => {
+            if (this.upiCopyTimer) clearTimeout(this.upiCopyTimer);
+        });
+    }
+
+    onUpiCopied(copied: boolean): void {
+        if (!copied) return;
+        this.upiCopied.set(true);
+        if (this.upiCopyTimer) clearTimeout(this.upiCopyTimer);
+        this.upiCopyTimer = setTimeout(() => this.upiCopied.set(false), 2000);
     }
 
     readonly updateChannelOptions = input<UpdateChannelOption[]>([]);

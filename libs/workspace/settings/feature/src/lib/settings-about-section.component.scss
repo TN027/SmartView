@@ -218,13 +218,55 @@ app-settings-about-section {
     gap: 8px;
 }
 
-// Neutral buttons whose icon carries the colour.
-.support-btn--sponsors .support-btn__glyph {
-    color: #ff6b9a;
+.support-upi-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
 }
 
-.support-btn--kofi .support-btn__glyph {
-    color: #29abe0;
+.support-upi-label {
+    font-size: var(--app-text-sm);
+    color: var(--settings-muted);
+}
+
+.support-upi-id {
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--settings-chip-bg);
+    color: var(--app-heading-color);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: var(--app-text-sm);
+    user-select: all;
+}
+
+.licenses-card {
+    padding: 12px 16px;
+}
+
+.licenses-disclosure__summary {
+    cursor: pointer;
+    font-size: var(--app-text-sm);
+    font-weight: 500;
+    color: var(--app-heading-color);
+}
+
+.licenses-disclosure__body {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--settings-item-border);
+    color: var(--settings-muted);
+    font-size: var(--app-text-xs);
+    line-height: 1.5;
+
+    p {
+        margin: 0 0 8px;
+
+        &:last-child {
+            margin-bottom: 0;
+        }
+    }
 }
 
 // Pane width, see settings.component.scss.

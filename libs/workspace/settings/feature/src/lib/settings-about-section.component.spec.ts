@@ -501,3 +501,38 @@ describe('SettingsAboutSectionComponent update channel', () => {
         ).toBe(true);
     });
 });
+
+describe('SettingsAboutSectionComponent SmartView branding and UPI support', () => {
+    it('shows SmartView, Made by Ravi Patidar, UPI support, and Open Source Licenses without upstream links', async () => {
+        await TestBed.configureTestingModule({
+            imports: [SettingsAboutSectionComponent, TranslateModule.forRoot()],
+        }).compileComponents();
+
+        const fixture = TestBed.createComponent(SettingsAboutSectionComponent);
+        fixture.componentRef.setInput('version', '0.26.0');
+        fixture.detectChanges();
+
+        const root = fixture.nativeElement as HTMLElement;
+        expect(root.textContent).toContain('SmartView');
+        expect(root.textContent).toContain('IPTV App');
+        expect(root.textContent).toContain('Made by Ravi Patidar');
+        expect(root.textContent).toContain('Support SmartView');
+        expect(root.textContent).toContain('Donate via UPI');
+        expect(
+            root.querySelector('[data-test-id="support-upi-id"]')?.textContent
+        ).toContain('ravipatidar.patel-1@oksbi');
+        expect(root.querySelector('[data-test-id="copy-upi-id"]')).toBeTruthy();
+        expect(root.textContent).toContain('Open Source Licenses');
+        expect(root.textContent).toContain('MIT License');
+
+        for (const removed of [
+            'link-github',
+            'link-blog',
+            'link-telegram',
+            'support-sponsors',
+            'support-kofi',
+        ]) {
+            expect(root.querySelector(`[data-test-id="${removed}"]`)).toBeNull();
+        }
+    });
+});

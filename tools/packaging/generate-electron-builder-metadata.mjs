@@ -47,8 +47,12 @@ export function buildElectronBuilderMetadata(
             electronBuilderConfig.productName ??
             electronBuilderConfig.extraMetadata?.productName,
         version: requirePackageField(packageMetadata, 'version'),
-        description: packageMetadata.description,
-        author: packageMetadata.author,
+        description:
+            electronBuilderConfig.extraMetadata?.description ??
+            packageMetadata.description,
+        author:
+            electronBuilderConfig.extraMetadata?.author ??
+            packageMetadata.author,
         homepage: packageMetadata.homepage,
         license: packageMetadata.license,
         main:

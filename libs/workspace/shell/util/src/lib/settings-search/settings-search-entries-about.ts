@@ -44,17 +44,17 @@ export const ABOUT_SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
         keywords: ['tmdb', 'credits', 'attribution'],
     },
     {
-        id: 'community',
-        section: 'about',
-        labelKey: 'SETTINGS.COMMUNITY',
-        descriptionKey: 'SETTINGS.COMMUNITY_DESCRIPTION',
-        keywords: ['github', 'telegram', 'help', 'feedback', 'bug'],
-    },
-    {
         id: 'support',
         section: 'about',
         labelKey: 'SETTINGS.SUPPORT_TITLE',
         descriptionKey: 'SETTINGS.SUPPORT_DESCRIPTION',
-        keywords: ['donate', 'sponsor', 'support'],
+        keywords: ['donate', 'upi', 'support', 'ravi patidar', 'smartview'],
+    },
+    {
+        id: 'licenses',
+        section: 'about',
+        labelKey: 'SETTINGS.TMDB_CREDITS',
+        descriptionKey: 'SETTINGS.TMDB_ATTRIBUTION',
+        keywords: ['open source', 'license', 'attribution', 'mit', 'copyright'],
     },
 ];

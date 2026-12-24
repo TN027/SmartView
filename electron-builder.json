@@ -1,6 +1,7 @@
 {
     "appId": "com.smartview.tv",
     "productName": "SmartView",
+    "copyright": "Copyright © 2026 TN027 · Made by Ravi Patidar",
     "artifactName": "${name}-${version}-${os}-${arch}.${ext}",
     "fileAssociations": [
         {
@@ -65,6 +66,10 @@
         "name": "iptvnator",
         "productName": "SmartView",
         "desktopName": "smartview",
+        "description": "IPTV App by Ravi Patidar",
+        "author": {
+            "name": "TN027"
+        },
         "main": "electron-backend/main.js"
     },
     "extraResources": ["dist/apps/electron-backend/workers"],
@@ -195,6 +200,9 @@
     },
     "win": {
         "compression": "maximum",
+        "publisherName": "TN027",
+        "legalTrademarks": "SmartView",
+        "verifyUpdateCodeSignature": false,
         "target": [
             {
                 "target": "nsis",
@@ -205,6 +213,13 @@
         "icon": "apps/web/src/assets/icons/icon.png"
     },
     "nsis": {
-        "artifactName": "SmartView-Setup.${ext}"
+        "artifactName": "SmartView-Setup.${ext}",
+        "shortcutName": "SmartView",
+        "uninstallDisplayName": "SmartView",
+        "oneClick": false,
+        "perMachine": false,
+        "allowToChangeInstallationDirectory": true,
+        "createDesktopShortcut": true,
+        "createStartMenuShortcut": true
     }
 }
