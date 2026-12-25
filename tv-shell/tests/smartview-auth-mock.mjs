@@ -281,6 +281,10 @@ export async function mockSmartViewAuth(target, options = {}) {
                     challenges.delete(body.nonce);
                     return reply({ ok: true, jobs: [], playback_authorized: false });
 
+                case '/api/device/catalog-error':
+                    challenges.delete(body.nonce);
+                    return reply({ ok: true, recorded: true });
+
                 default:
                     return reply({ ok: false, error: 'Not mocked' }, 404);
             }

@@ -124,6 +124,9 @@ export default {
       if (method === "POST" && path === "/api/device/catalog-upload") {
         return await handleDeviceCatalogUpload(request, env);
       }
+      if (method === "POST" && path === "/api/device/catalog-error") {
+        return await handleDeviceCatalogError(request, env);
+      }
       if (method === "POST" && path === "/api/device/mobile-upload-link") {
         return await handleDeviceMobileUploadLink(request, env, url.origin);
       }
@@ -3249,6 +3252,59 @@ async function handleDeviceCatalogUpload(request, env) {
   return jsonResponse({ ok: true, stored: statements.length - (replaceType ? 1 : 0), final_chunk: finalChunk }, 200, true);
 }
 
+async function handleDeviceCatalogError(request, env) {
+  const ip = getClientIp(request);
+  if (!(await checkRateLimit(env, `caterr:${ip}`, 60, 300))) {
+    return jsonResponse({ ok: false, error: "Too many catalog error reports." }, 429, true);
+  }
+  const body = await readJsonBody(request, 16384);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400, true);
+  const auth = await verifyDeviceChallengeForCatalogPrep(env, body);
+  if (auth.errorResponse) return auth.errorResponse;
+  const { deviceId } = auth;
+
+  const sourceKey = sanitizeSourceKey(body.source_key);
+  if (!sourceKey) {
+    return jsonResponse({ ok: false, error: "Valid source_key is required." }, 400, true);
+  }
+  const srcExists = await env.MY_DB.prepare(
+    "SELECT 1 FROM device_iptv_configs WHERE device_id = ? AND source_key = ?"
+  ).bind(deviceId, sourceKey).first();
+  if (!srcExists) {
+    return jsonResponse({ ok: false, error: "Assigned IPTV source not found for this device." }, 404, true);
+  }
+
+  const stage = cleanStr(String(body.stage || "unknown").replace(/[^a-zA-Z0-9_-]/g, "_"), 40) || "unknown";
+  const httpStatus = Number.isFinite(Number(body.http_status)) ? Number(body.http_status) : 0;
+  const rawCode = cleanStr(String(body.code || "device_sync_error").replace(/[^a-zA-Z0-9_-]/g, "_"), 40);
+  const safeMsg = cleanStr(String(body.message || "Device-assisted catalog sync failed."), 240);
+  const diag = `Device sync failed at stage=${stage}${httpStatus ? ` (HTTP ${httpStatus})` : ""}: ${safeMsg}`;
+  const nowIso = new Date().toISOString();
+
+  // Clear refresh_requested_at so neither device nor admin polls/retries infinitely.
+  // Preserves previously valid catalog items and last_catalog_refresh_at.
+  await env.MY_DB.prepare(
+    `INSERT INTO device_catalog_sync_state (
+       device_id, source_key, catalog_revision, refresh_requested_at, sync_status, updated_at
+     ) VALUES (?, ?, 1, NULL, 'ERROR', ?)
+     ON CONFLICT(device_id, source_key) DO UPDATE SET
+       refresh_requested_at = NULL,
+       sync_status = 'ERROR',
+       updated_at = excluded.updated_at`
+  ).bind(deviceId, sourceKey, nowIso).run();
+
+  await writeAuditLog(
+    env,
+    "device",
+    "CATALOG_LOAD_ERROR",
+    deviceId,
+    "",
+    `Source=${sourceKey} Code=${rawCode} ${diag}`,
+    ip
+  );
+  return jsonResponse({ ok: true, recorded: true }, 200, true);
+}
+
 async function handleAdminGetPermissions(url, env) {
   const deviceId = cleanStr(url.searchParams.get("device_id"), 128);
   const sourceKey = sanitizeSourceKey(url.searchParams.get("source_key"));
@@ -3806,18 +3862,113 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
   }
 }
 
-async function fetchJsonSafely(url, headers = {}) {
+const STALKER_MAG_USER_AGENT = "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG250";
+const LEGACY_DEFAULT_STALKER_SERIAL = "BEDACD4569BAF";
+const STALKER_STB_PROFILE_PARAMS = Object.freeze({
+  ver: "ImageDescription: 0.2.18-r14-pub-250; ImageDate: Fri Jan 15 15:20:44 EET 2016; PORTAL version: 5.6.0; API Version: JS API version: 328; STB API version: 134; Player Engine version: 0x566",
+  stb_type: "MAG250",
+  hw_version: "1.7-BD-00",
+  image_version: "218",
+  client_type: "STB",
+  num_banks: "2",
+  video_out: "hdmi",
+  hd: "1"
+});
+
+function normalizeStalkerSerial(serialNumber) {
+  const trimmed = String(serialNumber || "").trim();
+  if (!trimmed || trimmed.toUpperCase() === LEGACY_DEFAULT_STALKER_SERIAL) return "";
+  return trimmed;
+}
+
+function buildStalkerCfduid(serialNumber) {
+  const prefix = String(serialNumber || "").toLowerCase().replace(/[^a-f0-9]/g, "");
+  return `${prefix}e030245495acd6ebfc1`.slice(0, 32).padEnd(32, "0");
+}
+
+async function sha1HexUpper(input) {
+  const buf = new TextEncoder().encode(String(input || ""));
+  const hash = await crypto.subtle.digest("SHA-1", buf);
+  return Array.from(new Uint8Array(hash)).map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+
+function classifyProviderBlock(res, bodyPreview) {
+  const server = String(res?.headers?.get?.("server") || "").toLowerCase();
+  const cfRay = res?.headers?.get?.("cf-ray") || "";
+  const cfMitigated = String(res?.headers?.get?.("cf-mitigated") || "").toLowerCase();
+  const ctype = String(res?.headers?.get?.("content-type") || "").toLowerCase();
+  const preview = String(bodyPreview || "").toLowerCase();
+  if (cfMitigated === "challenge" || (server.includes("cloudflare") && (preview.includes("just a moment") || preview.includes("cf-browser-verification") || preview.includes("attention required") || ctype.includes("text/html")))) {
+    return { code: "cloudflare_waf_403", serverHint: "cloudflare", hint: "Provider firewall/Cloudflare WAF blocked server-side access. Use Refresh via Device." };
+  }
+  if (preview.includes("authorization failed") || preview.includes("access denied") || preview.includes("invalid mac") || preview.includes("blocked")) {
+    return { code: "provider_auth_403", serverHint: server.slice(0, 40) || "portal", hint: "Provider rejected authentication/MAC/device identity or blocked access." };
+  }
+  if (cfRay && server.includes("cloudflare")) {
+    return { code: "cloudflare_ip_403", serverHint: "cloudflare", hint: "Provider behind Cloudflare refused Worker request (HTTP 403). Use Refresh via Device." };
+  }
+  return { code: "provider_refused_403", serverHint: server.slice(0, 40) || "unknown", hint: "Provider refused server-side connection (HTTP 403). Verify MAC/portal/IP rules or click Refresh via Device." };
+}
+
+function buildStalkerHeaders(cfg, token, opts = {}) {
+  const mac = String(cfg.macAddress || "").trim();
+  const sn = normalizeStalkerSerial(cfg.stalkerSerialNumber);
+  // Match SmartView StalkerIdentity.java & stalker-request-identity.util.ts verbatim:
+  // raw MAC (never percent-encode colons!), stb_lang, timezone, optional __cfduid.
+  const cookieParts = [
+    `mac=${mac}`,
+    "stb_lang=en_US@rg=dezzzz",
+    "timezone=Europe/Berlin"
+  ];
+  if (sn) cookieParts.push(`__cfduid=${buildStalkerCfduid(sn)}`);
+  const ua = (cfg.userAgent && String(cfg.userAgent).trim()) || opts.userAgentOverride || STALKER_MAG_USER_AGENT;
+  const h = {
+    Cookie: cookieParts.join("; "),
+    "User-Agent": ua,
+    "X-User-Agent": opts.xUserAgentOverride || ua,
+    Accept: "*/*",
+    "Accept-Language": "en-US,en;q=0.9",
+    Connection: "keep-alive"
+  };
+  if (sn) h["SN"] = sn;
+  if (token) h["Authorization"] = `Bearer ${token}`;
+  if (cfg.referrer) h["Referer"] = String(cfg.referrer).trim();
+  else if (opts.refererOverride) h["Referer"] = opts.refererOverride;
+  if (cfg.origin) h["Origin"] = String(cfg.origin).trim();
+  return h;
+}
+
+async function fetchJsonSafely(url, headers = {}, stage = "request") {
   const res = await fetchWithTimeout(url, { headers });
+  const text = await res.text();
   if (!res.ok) {
-    const err = new Error(`Provider returned HTTP ${res.status}.`);
+    const cls = res.status === 403 ? classifyProviderBlock(res, text.slice(0, 800)) : null;
+    const msg = cls
+      ? `Provider returned HTTP 403 at ${stage} (${cls.serverHint}). ${cls.hint}`
+      : `Provider returned HTTP ${res.status} at ${stage}.`;
+    const err = new Error(msg);
     err.status = res.status;
+    err.stage = stage;
+    err.code = cls ? cls.code : (res.status === 401 ? "auth_failed" : "provider_error");
+    err.serverHint = cls ? cls.serverHint : "";
     throw err;
   }
-  const text = await res.text();
+  const trimmed = text.trim();
+  if (/^(authorization failed|access denied)\b/i.test(trimmed)) {
+    const err = new Error(`Provider rejected authentication at ${stage}.`);
+    err.status = 403;
+    err.stage = stage;
+    err.code = "provider_auth_403";
+    throw err;
+  }
   try {
     return JSON.parse(text);
   } catch (_) {
-    throw new Error("Provider returned a non-JSON response (possible firewall, token error, or incompatible endpoint).");
+    const ctype = String(res.headers?.get?.("content-type") || "").split(";")[0];
+    const err = new Error(`Provider returned non-JSON (${ctype || "unknown"}) at ${stage} (possible firewall, HTML login/challenge, or wrong endpoint).`);
+    err.stage = stage;
+    err.code = "non_json_response";
+    throw err;
   }
 }
 
@@ -3951,79 +4102,206 @@ async function fetchXtreamCatalogDirect(cfg) {
 }
 
 function stalkerApiCandidates(portalUrl) {
-  const clean = portalUrl.trim().replace(/\/+$/, "");
+  const clean = String(portalUrl || "").trim().replace(/\/+$/, "");
   if (/\.php(\?|$)/i.test(clean)) return [clean];
-  return [
-    `${clean}/portal.php`,
-    `${clean}/server/load.php`,
-    `${clean}/stalker_portal/server/load.php`
+  // Strip trailing /c or /stalker_portal/c UI path if owner pasted the browser URL.
+  const withoutC = clean.replace(/\/stalker_portal\/c$/i, "/stalker_portal").replace(/\/c$/i, "");
+  const cands = [
+    `${withoutC}/portal.php`,
+    `${withoutC}/server/load.php`,
+    `${withoutC}/stalker_portal/server/load.php`
   ];
+  if (withoutC !== clean) {
+    cands.push(`${clean}/portal.php`);
+  }
+  return Array.from(new Set(cands));
 }
 
 async function fetchStalkerCatalogDirect(cfg) {
   if (!isPublicProviderUrl(cfg.portalUrl)) {
     const err = new Error("Blocked non-public Stalker portal URL.");
     err.code = "ssrf_blocked";
+    err.stage = "validate_url";
     throw err;
   }
   const mac = String(cfg.macAddress || "").trim();
-  const baseHeaders = buildProviderHeaders(cfg, {
-    Cookie: `mac=${encodeURIComponent(mac)}; stb_lang=en; timezone=GMT`,
-    "X-User-Agent": "Model: MAG250; Link: WiFi"
-  });
-  if (cfg.stalkerSerialNumber) baseHeaders["SN"] = cfg.stalkerSerialNumber;
+  const sn = normalizeStalkerSerial(cfg.stalkerSerialNumber);
+  const prehash = mac ? await sha1HexUpper(mac) : "";
+  const portalOrigin = (() => {
+    try { return new URL(String(cfg.portalUrl).trim()).origin; } catch (_) { return ""; }
+  })();
+
+  const headerProfiles = [
+    { name: "mag250", opts: {} },
+    {
+      name: "mag250-alt",
+      opts: {
+        xUserAgentOverride: "Model: MAG250; Link: WiFi",
+        refererOverride: portalOrigin ? `${portalOrigin}/c/` : undefined
+      }
+    }
+  ];
 
   let endpoint = "";
   let token = "";
+  let handshakeRandom = "";
+  let notValidToken = false;
+  let activeOpts = {};
   let lastErr = new Error("Could not connect to Stalker portal.");
+  lastErr.stage = "handshake";
 
   for (const cand of stalkerApiCandidates(cfg.portalUrl)) {
-    try {
-      const hs = await fetchJsonSafely(
-        `${cand}?type=stb&action=handshake&token=&JsHttpRequest=1-xml`,
-        baseHeaders
-      );
-      const t = hs?.js?.token;
-      if (t) {
-        endpoint = cand;
-        token = String(t);
-        break;
+    for (const prof of headerProfiles) {
+      const hsHeaders = buildStalkerHeaders(cfg, "", prof.opts);
+      const hsParams = new URLSearchParams({
+        type: "stb",
+        action: "handshake",
+        token: "",
+        ...(prehash ? { prehash } : {}),
+        JsHttpRequest: "1-xml"
+      });
+      try {
+        const hs = await fetchJsonSafely(`${cand}?${hsParams.toString()}`, hsHeaders, "handshake");
+        const t = hs?.js?.token;
+        if (t) {
+          endpoint = cand;
+          token = String(t);
+          handshakeRandom = String(hs?.js?.random || "");
+          notValidToken = Number(hs?.js?.not_valid || 0) === 1;
+          activeOpts = prof.opts;
+          break;
+        }
+      } catch (e) {
+        lastErr = e;
+        // Only try alternate header profile on HTTP 403; never spam 404/network timeouts.
+        if (e.status !== 403) break;
       }
-    } catch (e) {
-      lastErr = e;
     }
+    if (endpoint && token) break;
+    // If Cloudflare WAF blocked the origin itself with 403 on first candidate, stop early.
+    if (lastErr.code === "cloudflare_waf_403") break;
   }
+
   if (!endpoint || !token) {
     const err = new Error(lastErr.message || "Stalker handshake failed.");
-    err.code = lastErr.status === 401 || lastErr.status === 403 ? "auth_failed" : "provider_error";
+    err.code = lastErr.code || (lastErr.status === 401 || lastErr.status === 403 ? "auth_failed" : "provider_error");
+    err.status = lastErr.status || 0;
+    err.stage = lastErr.stage || "handshake";
+    err.serverHint = lastErr.serverHint || "";
     throw err;
   }
 
-  const authHeaders = { ...baseHeaders, Authorization: `Bearer ${token}` };
-  // Best-effort profile bind (required by some Ministra/Stalker servers).
-  const profileParams = new URLSearchParams({
-    type: "stb",
-    action: "get_profile",
-    hd: "1",
-    ver: "ImageDescription: 0.2.18-r14-pub-250; ImageDate: Fri Jan 15 15:20:44 EET 2016; PORTAL version: 5.5.0; API Version: JS API version: 328;",
-    num_banks: "2",
-    sn: cfg.stalkerSerialNumber || "",
-    stb_type: "MAG250",
-    image_version: "218",
-    device_id: cfg.stalkerDeviceId1 || "",
-    device_id2: cfg.stalkerDeviceId2 || "",
-    signature: cfg.stalkerSignature1 || "",
-    auth_second_step: "1",
-    hw_version: "1.7-BD-00",
-    not_valid_token: "0",
-    JsHttpRequest: "1-xml"
-  });
-  await fetchWithTimeout(`${endpoint}?${profileParams.toString()}`, { headers: authHeaders }, 10000).catch(() => null);
+  const authHeaders = buildStalkerHeaders(cfg, token, activeOpts);
+  const runGetProfile = async (authSecondStep) => {
+    const metrics = {
+      mac,
+      model: "MAG250",
+      type: "STB",
+      ...(handshakeRandom ? { random: handshakeRandom } : {}),
+      ...(sn ? { sn } : {})
+    };
+    const p = new URLSearchParams({
+      type: "stb",
+      action: "get_profile",
+      ...STALKER_STB_PROFILE_PARAMS,
+      not_valid_token: notValidToken ? "1" : "0",
+      auth_second_step: authSecondStep ? "1" : "0",
+      metrics: JSON.stringify(metrics),
+      ...(sn ? { sn } : {}),
+      ...(cfg.stalkerDeviceId1 ? { device_id: String(cfg.stalkerDeviceId1).trim() } : {}),
+      ...(cfg.stalkerDeviceId2 ? { device_id2: String(cfg.stalkerDeviceId2).trim() } : {}),
+      ...(cfg.stalkerSignature1 ? { signature: String(cfg.stalkerSignature1).trim() } : {}),
+      ...(cfg.stalkerSignature2 ? { signature2: String(cfg.stalkerSignature2).trim() } : {}),
+      ...(prehash ? { prehash } : {}),
+      JsHttpRequest: "1-xml"
+    });
+    return fetchJsonSafely(`${endpoint}?${p.toString()}`, authHeaders, "get_profile");
+  };
 
-  const [genresResp, channelsResp] = await Promise.all([
-    fetchJsonSafely(`${endpoint}?type=itv&action=get_genres&JsHttpRequest=1-xml`, authHeaders).catch(() => ({})),
-    fetchJsonSafely(`${endpoint}?type=itv&action=get_all_channels&JsHttpRequest=1-xml`, authHeaders)
-  ]);
+  let profileResp = null;
+  try {
+    profileResp = await runGetProfile(false);
+  } catch (e) {
+    if (e.status === 401 || e.status === 403) throw e;
+    // Some portals omit/fail get_profile while allowing catalog APIs; keep going only for non-auth errors.
+  }
+
+  if (profileResp?.js && Number(profileResp.js.status) === 2 && cfg.username && cfg.password) {
+    const doAuthParams = new URLSearchParams({
+      type: "stb",
+      action: "do_auth",
+      login: String(cfg.username),
+      password: String(cfg.password),
+      ...(cfg.stalkerDeviceId1 ? { device_id: String(cfg.stalkerDeviceId1).trim() } : {}),
+      ...(cfg.stalkerDeviceId2 ? { device_id2: String(cfg.stalkerDeviceId2).trim() } : {}),
+      JsHttpRequest: "1-xml"
+    });
+    const doAuthResp = await fetchJsonSafely(`${endpoint}?${doAuthParams.toString()}`, authHeaders, "do_auth");
+    if (doAuthResp?.js === true) {
+      profileResp = await runGetProfile(true);
+    } else {
+      const err = new Error("Portal login/password authentication (do_auth) failed.");
+      err.code = "auth_failed";
+      err.stage = "do_auth";
+      throw err;
+    }
+  }
+  if (profileResp?.js && Number(profileResp.js.status) === 1) {
+    const msg = cleanStr(String(profileResp.js.block_msg || profileResp.js.msg || "Account or device blocked by provider."), 180);
+    const err = new Error(`Provider refused profile: ${msg}`);
+    err.code = "provider_auth_403";
+    err.status = 403;
+    err.stage = "get_profile";
+    throw err;
+  }
+
+  const genresResp = await fetchJsonSafely(
+    `${endpoint}?type=itv&action=get_genres&JsHttpRequest=1-xml`,
+    authHeaders,
+    "get_genres"
+  ).catch(() => ({}));
+
+  let channelsResp = null;
+  let channelsErr = null;
+  try {
+    channelsResp = await fetchJsonSafely(
+      `${endpoint}?type=itv&action=get_all_channels&JsHttpRequest=1-xml`,
+      authHeaders,
+      "get_all_channels"
+    );
+  } catch (e) {
+    channelsErr = e;
+  }
+
+  let rawList = Array.isArray(channelsResp?.js?.data)
+    ? channelsResp.js.data
+    : (Array.isArray(channelsResp?.js) ? channelsResp.js : []);
+
+  // Fallback to paginated itv get_ordered_list if get_all_channels failed (non-403) or was empty.
+  if (!rawList.length && (!channelsErr || channelsErr.status !== 403)) {
+    const fallbackItems = [];
+    for (let p = 1; p <= 20; p++) {
+      const listResp = await fetchJsonSafely(
+        `${endpoint}?type=itv&action=get_ordered_list&genre=*&p=${p}&JsHttpRequest=1-xml`,
+        authHeaders,
+        "get_ordered_list"
+      ).catch((e) => {
+        if (!channelsErr) channelsErr = e;
+        return null;
+      });
+      const pageItems = Array.isArray(listResp?.js?.data) ? listResp.js.data : [];
+      if (!pageItems.length) break;
+      fallbackItems.push(...pageItems);
+      const total = Number(listResp?.js?.total_items || 0);
+      const perPage = Number(listResp?.js?.max_page_items || pageItems.length || 14);
+      if (total > 0 && p * perPage >= total) break;
+    }
+    rawList = fallbackItems;
+  }
+
+  if (!rawList.length && channelsErr) {
+    throw channelsErr;
+  }
 
   const genreMap = new Map();
   const genres = Array.isArray(genresResp?.js) ? genresResp.js : [];
@@ -4032,10 +4310,6 @@ async function fetchStalkerCatalogDirect(cfg) {
       genreMap.set(String(g.id), cleanStr(String(g.title || g.name || g.id), 120));
     }
   }
-
-  const rawList = Array.isArray(channelsResp?.js?.data)
-    ? channelsResp.js.data
-    : (Array.isArray(channelsResp?.js) ? channelsResp.js : []);
 
   const items = [];
   for (const ch of rawList.slice(0, 15000)) {
@@ -4060,7 +4334,7 @@ async function fetchStalkerCatalogDirect(cfg) {
   // Also fetch Stalker Movies (VOD) & Series with bounded pagination (metadata only).
   for (const [stalkerType, mappedType, defaultCat] of [["vod", "movie", "Movies"], ["series", "series", "Series"]]) {
     try {
-      const catResp = await fetchJsonSafely(`${endpoint}?type=${stalkerType}&action=get_categories&JsHttpRequest=1-xml`, authHeaders).catch(() => ({}));
+      const catResp = await fetchJsonSafely(`${endpoint}?type=${stalkerType}&action=get_categories&JsHttpRequest=1-xml`, authHeaders, `${stalkerType}_categories`).catch(() => ({}));
       const catMap = new Map();
       if (Array.isArray(catResp?.js)) {
         for (const c of catResp.js) {
@@ -4073,7 +4347,8 @@ async function fetchStalkerCatalogDirect(cfg) {
       for (let p = 1; p <= maxPages; p++) {
         const listResp = await fetchJsonSafely(
           `${endpoint}?type=${stalkerType}&action=get_ordered_list&category=*&p=${p}&JsHttpRequest=1-xml`,
-          authHeaders
+          authHeaders,
+          `${stalkerType}_list`
         ).catch(() => null);
         const pageItems = Array.isArray(listResp?.js?.data) ? listResp.js.data : [];
         if (!pageItems.length) break;
@@ -4159,7 +4434,10 @@ async function handleAdminLoadCatalogDirect(request, env, session) {
     }
   } catch (err) {
     const safeMsg = cleanStr(err?.message || "Provider connection failed.", 240);
-    const code = err?.code || (err?.status === 401 || err?.status === 403 ? "auth_failed" : "provider_error");
+    const stage = cleanStr(err?.stage || "unknown", 40);
+    const httpStatus = Number.isFinite(Number(err?.status)) ? Number(err.status) : 0;
+    const serverHint = cleanStr(err?.serverHint || "", 40);
+    const code = err?.code || (httpStatus === 401 || httpStatus === 403 ? "auth_failed" : "provider_error");
     await env.MY_DB.prepare(
       `INSERT INTO device_catalog_sync_state (
          device_id, source_key, catalog_revision, sync_status, updated_at
@@ -4168,11 +4446,14 @@ async function handleAdminLoadCatalogDirect(request, env, session) {
          sync_status = 'ERROR',
          updated_at = excluded.updated_at`
     ).bind(deviceId, sourceKey, nowIso).run();
-    await writeAuditLog(env, session.username, "CATALOG_LOAD_ERROR", deviceId, "", `Source=${sourceKey} ${safeMsg}`, getClientIp(request));
+    await writeAuditLog(env, session.username, "CATALOG_LOAD_ERROR", deviceId, "", `Source=${sourceKey} Stage=${stage} Code=${code} ${safeMsg}`, getClientIp(request));
     return jsonResponse(
       {
         ok: false,
         code,
+        stage,
+        http_status: httpStatus,
+        server_hint: serverHint,
         error: safeMsg,
         device_assisted_recommended: code !== "ssrf_blocked"
       },
@@ -5914,16 +6195,17 @@ function renderAdminHtml() {
         btnLoadDirect.disabled = true;
         btnLoadDirect.textContent = "Loading...";
         syncBanner.style.color = "var(--muted)";
-        syncBanner.textContent = "Connecting to provider to fetch real channel catalog...";
+        syncBanner.textContent = "Connecting to provider & authenticating (handshake → profile → channels → movies → series)...";
         try {
           const res = await api("/api/admin/device/catalog/load-direct", "POST", { device_id: d.device_id, source_key: activeSource });
-          showToast("Loaded " + res.total + " catalog items directly from provider.");
+          const c = res.counts || {};
+          showToast("Loaded " + res.total + " items (Live: " + (c.live || 0) + ", Movies: " + (c.movie || 0) + ", Series: " + (c.series || 0) + ").");
           permData = await api("/api/admin/device/permissions?device_id=" + encodeURIComponent(d.device_id));
           page = 1;
           await loadCatalog();
         } catch (err) {
           syncBanner.style.color = "var(--err)";
-          syncBanner.textContent = "Direct load failed: " + err.message + " — Click 'Refresh via Device' to load through the customer device.";
+          syncBanner.textContent = "Direct load failed: " + err.message + " — If the provider blocks Cloudflare server IPs (HTTP 403), click 'Refresh via Device' so the customer's device loads it through its native IPTV client.";
           showToast("Direct load failed: " + err.message);
           await loadCatalog();
         } finally {
@@ -5937,12 +6219,18 @@ function renderAdminHtml() {
           await api("/api/admin/device/catalog/refresh", "POST", { device_id: d.device_id, source_key: activeSource });
           showToast("Device-assisted catalog refresh requested.");
           permData = await api("/api/admin/device/permissions?device_id=" + encodeURIComponent(d.device_id));
+          lastSyncState = (permData.catalog_states || []).find((x) => x.source_key === activeSource) || lastSyncState;
           updateMetaLine();
           stopPoll();
           let ticks = 0;
           pollTimer = setInterval(async () => {
             ticks += 1;
-            if (ticks > 15) { stopPoll(); return; }
+            if (ticks > 20) {
+              stopPoll();
+              syncBanner.style.color = "var(--warn)";
+              syncBanner.textContent = "Still waiting for the customer device to finish syncing. Keep SmartView open on the device (even on the approval screen) and click Refresh once online.";
+              return;
+            }
             try {
               const p = await api("/api/admin/device/permissions?device_id=" + encodeURIComponent(d.device_id));
               permData = p;
@@ -5951,9 +6239,13 @@ function renderAdminHtml() {
                 stopPoll();
                 showToast("Catalog synced from customer device!");
                 await loadCatalog();
+              } else if (cs && cs.sync_status === "ERROR" && !cs.refresh_requested_at) {
+                stopPoll();
+                showToast("Device-assisted catalog sync reported an error.");
+                await loadCatalog();
               }
             } catch (_) {}
-          }, 4000);
+          }, 3000);
         } catch (err) {
           showToast("Error: " + err.message);
         }

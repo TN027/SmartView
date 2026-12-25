@@ -96,6 +96,10 @@ export class AppComponent implements OnInit {
     private authenticatedBooted = false;
     private displayModeResizeListener: (() => void) | null = null;
     private visibilitySyncBound = false;
+    private pendingCatalogPrepTimer: ReturnType<typeof setInterval> | null =
+        null;
+    private activeCatalogPollTimer: ReturnType<typeof setInterval> | null =
+        null;
     get mountWindowControls() {
         return (
             this.runtime.usesCustomWindowControls &&
@@ -224,6 +228,14 @@ export class AppComponent implements OnInit {
         void this.smartViewAuth.initialize().then(() => {
             if (!this.smartViewAuth.unlocked()) {
                 void this.catalogSync.runPendingCatalogPrep();
+                if (!this.pendingCatalogPrepTimer) {
+                    this.pendingCatalogPrepTimer = setInterval(() => {
+                        if (document.hidden || this.smartViewAuth.unlocked()) {
+                            return;
+                        }
+                        void this.catalogSync.runPendingCatalogPrep();
+                    }, 20_000);
+                }
             }
         });
         if (this.smartViewAuth.unlocked() && !this.authenticatedBooted) {
@@ -233,6 +245,10 @@ export class AppComponent implements OnInit {
     }
 
     private startAuthenticatedApp(): void {
+        if (this.pendingCatalogPrepTimer) {
+            clearInterval(this.pendingCatalogPrepTimer);
+            this.pendingCatalogPrepTimer = null;
+        }
         this.triggerAutoUpdatePlaylists();
         this.store.dispatch(PlaylistActions.loadPlaylists());
         void this.contentPermissions
@@ -247,8 +263,18 @@ export class AppComponent implements OnInit {
                     void this.contentPermissions
                         .syncPermissions()
                         .then(() => this.catalogSync.fulfillPendingRequests());
+                } else if (!document.hidden && !this.smartViewAuth.unlocked()) {
+                    void this.catalogSync.runPendingCatalogPrep();
                 }
             });
+        }
+        if (!this.activeCatalogPollTimer) {
+            this.activeCatalogPollTimer = setInterval(() => {
+                if (document.hidden || !this.smartViewAuth.unlocked()) return;
+                void this.contentPermissions
+                    .syncPermissions()
+                    .then(() => this.catalogSync.fulfillPendingRequests());
+            }, 30_000);
         }
     }
 

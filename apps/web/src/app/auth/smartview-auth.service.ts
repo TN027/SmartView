@@ -840,6 +840,50 @@ export class SmartViewAuthService implements OnDestroy {
         return res.ok;
     }
 
+    async reportCatalogPrepError(payload: {
+        source_key: string;
+        stage: string;
+        http_status?: number;
+        code?: string;
+        message: string;
+    }): Promise<void> {
+        if (!this.identity || !this.identity.activationCode) return;
+        try {
+            const chalRes = await fetch(
+                `${SMARTVIEW_AUTH_API_URL}/api/device/challenge`,
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ device_id: this.identity.deviceId }),
+                }
+            );
+            const chalData = (await chalRes.json().catch(() => ({}))) as {
+                ok?: boolean;
+                nonce?: string;
+            };
+            if (!chalRes.ok || !chalData.ok || !chalData.nonce) return;
+            const sig = await this.signWithDeviceKey(
+                `${this.identity.deviceId}:${chalData.nonce}`
+            );
+            await fetch(`${SMARTVIEW_AUTH_API_URL}/api/device/catalog-error`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    device_id: this.identity.deviceId,
+                    nonce: chalData.nonce,
+                    challenge_signature: sig,
+                    source_key: payload.source_key,
+                    stage: payload.stage.slice(0, 40),
+                    http_status: payload.http_status ?? 0,
+                    code: (payload.code ?? 'device_sync_error').slice(0, 40),
+                    message: payload.message.slice(0, 240),
+                }),
+            });
+        } catch {
+            // Non-fatal: avoid crashing startup/background sync if reporting fails.
+        }
+    }
+
     ngOnDestroy(): void {
         this.stopPollTimer();
         this.stopReverifyTimer();
