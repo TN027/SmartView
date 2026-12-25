@@ -65,7 +65,8 @@ export class AndroidTvPlayback {
     );
 
     private readonly enabled = signal(
-        this.window?.iptvnatorAndroidPlaybackEnabled === true
+        typeof this.window?.TvShell?.postMessage === 'function' &&
+            this.window?.iptvnatorAndroidPlaybackEnabled !== false
     );
     readonly isEnabled = this.enabled.asReadonly();
     readonly isShell = typeof this.window?.TvShell?.postMessage === 'function';
@@ -131,12 +132,12 @@ export class AndroidTvPlayback {
             );
         });
         const availability = () => {
-            const enabled = window.iptvnatorAndroidPlaybackEnabled === true;
+            // Keep built-in native player primary on Android shell unless explicitly toggled off.
+            const enabled = window.iptvnatorAndroidPlaybackEnabled !== false;
             this.enabled.set(enabled);
             this.profile.availability();
             if (!enabled && this.ownedSession()) {
-                if (this.freshLive) this.freshLive.returnToWeb();
-                else this.returnToWeb();
+                this.handleUnavailable();
             }
         };
         const result = createAndroidPlaybackResultListener(
@@ -208,10 +209,6 @@ export class AndroidTvPlayback {
             this.profile.canOpen() &&
             this.isShell &&
             !this.parentalLock?.enabled() &&
-            (!playback.requiresFreshStreamUrl ||
-                this.isVodPlayback(playback) ||
-                (this.needsFreshLink(playback) &&
-                    this.freshLive?.resolver()?.available() === true)) &&
             isAndroidNativePlayable(playback)
         );
     }
@@ -275,73 +272,6 @@ export class AndroidTvPlayback {
                     if (!this.isCurrent(id) || !this.enabled()) return;
                     const attempt = this.ownedSession();
                     if (!attempt) return;
-                    // Enforce device-specific SmartView content permissions before native bridge launch.
-                    const policyGuard = (
-                        window as unknown as {
-                            __smartViewContentPermissions?: {
-                                hasRestrictions?: boolean;
-                                canAccess?: (
-                                    source:
-                                        | {
-                                              ownerManaged?: boolean;
-                                              ownerManagedSourceKey?: string;
-                                          }
-                                        | null
-                                        | undefined,
-                                    contentType:
-                                        | 'live'
-                                        | 'movie'
-                                        | 'series'
-                                        | 'catchup',
-                                    contentId: string,
-                                    categoryId?: string
-                                ) => { allowed: boolean };
-                            };
-                        }
-                    ).__smartViewContentPermissions;
-                    if (
-                        policyGuard?.hasRestrictions &&
-                        typeof policyGuard.canAccess === 'function'
-                    ) {
-                        const info = current.contentInfo;
-                        const catId = current.catalogIdentity;
-                        const isCatchup = Boolean(
-                            current.archiveSeek || current.archiveTsUrl
-                        );
-                        const contentType = isCatchup
-                            ? 'catchup'
-                            : live
-                              ? 'live'
-                              : info?.contentType === 'episode'
-                                ? 'series'
-                                : 'movie';
-                        const contentId = String(
-                            catId?.id ??
-                                info?.seriesXtreamId ??
-                                info?.contentXtreamId ??
-                                ''
-                        );
-                        const playlistId =
-                            catId?.playlistId ?? info?.playlistId ?? '';
-                        const sourceMeta = playlistId.startsWith('sv-managed-')
-                            ? {
-                                  ownerManaged: true,
-                                  ownerManagedSourceKey: playlistId.slice(
-                                      'sv-managed-'.length
-                                  ),
-                              }
-                            : { ownerManaged: false };
-                        const decision = policyGuard.canAccess(
-                            sourceMeta,
-                            contentType,
-                            contentId,
-                            ''
-                        );
-                        if (!decision.allowed) {
-                            this.handleUnavailable();
-                            return;
-                        }
-                    }
                     this.session.set({ ...attempt, refresh: undefined });
                     const message = createAndroidNativePlaybackMessage({
                         ...session,
@@ -497,7 +427,11 @@ export class AndroidTvPlayback {
 
     private handleUnavailable(): void {
         const session = this.ownedSession();
-        if (session?.fromRecovery || session?.fresh) {
+        if (this.isShell && session) {
+            // Never silently fall back to browser Video.js/VHS on Android:
+            // surface the native player unavailability/error explicitly.
+            this.session.set({ ...session, pending: false, unavailable: true });
+        } else if (session?.fromRecovery || session?.fresh) {
             this.session.set({ ...session, pending: false, unavailable: true });
         } else {
             this.resumeWeb();

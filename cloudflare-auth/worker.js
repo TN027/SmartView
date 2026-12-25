@@ -1653,21 +1653,8 @@ async function handleAdminDeviceApprove(request, env, session) {
   const reason = cleanStr(body.reason, 300);
   const isLifetime = body.is_lifetime !== false && !body.expires_at;
   const expiresAtRaw = cleanStr(body.expires_at, 64);
-  const requirePermissionsSaved = body.require_permissions_saved === true;
-  const allowAllConfirmed = body.allow_all_confirmed === true;
 
   if (!deviceId) return jsonResponse({ ok: false, error: "device_id is required." }, 400);
-
-  // Fail-closed pre-approval check: never silently approve unrestricted when owner required saved rules.
-  if (requirePermissionsSaved && !allowAllConfirmed) {
-    const summary = await buildDeviceApprovalSummary(env, deviceId);
-    if (summary.sources.length === 0) {
-      return jsonResponse({ ok: false, error: "Assign an IPTV source before approving with required configuration." }, 400);
-    }
-    if (!summary.has_explicit_permissions) {
-      return jsonResponse({ ok: false, error: "Save content permissions in Manage Channels & Content before approving (or explicitly confirm Allow All)." }, 400);
-    }
-  }
 
   let expiresAtIso = null;
   if (!isLifetime && expiresAtRaw) {
@@ -2780,22 +2767,8 @@ async function handleAdminSaveIptvConfig(request, env, session) {
       encrypted.configEncrypted, encrypted.configIv, encrypted.keyVersion,
       syncStatus, session.username, nowIso, nowIso
     ).run();
-    // Default-deny for newly assigned sources (never overwrites existing explicit owner rules!).
-    const devRow = await env.MY_DB.prepare("SELECT status FROM devices WHERE device_id = ?").bind(deviceId).first();
-    if (devRow && devRow.status !== "ACTIVE") {
-      await env.MY_DB.batch(
-        ["live", "movie", "series", "catchup"].map((ct) =>
-          env.MY_DB.prepare(
-            `INSERT INTO device_content_permissions (
-               device_id, source_key, content_type, mode, selected_ids_json, selected_categories_json,
-               policy_revision, sync_status, updated_by, updated_at
-             ) VALUES (?, ?, ?, 'DISABLE_ALL', '[]', '[]', 1, 'PENDING', ?, ?)
-             ON CONFLICT(device_id, source_key, content_type) DO NOTHING`
-          ).bind(deviceId, sourceKey, ct, session.username, nowIso)
-        )
-      );
-      await bumpDevicePermissionRevision(env, deviceId);
-    }
+    // Individual channel/movie/series restrictions are retired: approved devices
+    // automatically receive the full catalog from their assigned IPTV source.
   }
 
   const policy = await ensureAndBumpDeviceIptvPolicy(env, deviceId, session.username);
@@ -3025,13 +2998,10 @@ async function handleDevicePermissionsFetch(request, env) {
       ? Number(syncState.offline_grace_ms)
       : DEFAULT_POLICY_OFFLINE_GRACE_MS;
 
-  const catalogRequests = (
-    await env.MY_DB.prepare(
-      `SELECT source_key, catalog_revision, refresh_requested_at
-       FROM device_catalog_sync_state
-       WHERE device_id = ? AND refresh_requested_at IS NOT NULL`
-    ).bind(deviceId).all()
-  ).results || [];
+  // Individual content restrictions & owner catalog loading are retired.
+  // Keep D1 tables intact for compatibility while returning empty rules (ALLOW_ALL)
+  // so old DISABLE_ALL / ALLOW_SELECTED policies never block approved devices.
+  const catalogRequests = [];
 
   if (knownRevision >= 0 && knownRevision === permissionRevision) {
     return jsonResponse(
@@ -3049,28 +3019,7 @@ async function handleDevicePermissionsFetch(request, env) {
     );
   }
 
-  const ruleRows = (
-    await env.MY_DB.prepare(
-      `SELECT source_key, content_type, mode, selected_ids_json, selected_categories_json, policy_revision
-       FROM device_content_permissions
-       WHERE device_id = ?`
-    ).bind(deviceId).all()
-  ).results || [];
-
-  const rules = ruleRows.map((r) => {
-    let ids = [];
-    let cats = [];
-    try { ids = JSON.parse(r.selected_ids_json || "[]"); } catch (_) { ids = []; }
-    try { cats = JSON.parse(r.selected_categories_json || "[]"); } catch (_) { cats = []; }
-    return {
-      source_key: r.source_key,
-      content_type: r.content_type,
-      mode: r.mode,
-      selected_ids: Array.isArray(ids) ? ids : [],
-      selected_categories: Array.isArray(cats) ? cats : [],
-      policy_revision: Number(r.policy_revision || 1)
-    };
-  });
+  const rules = [];
 
   const payload = {
     v: 1,
@@ -4378,6 +4327,17 @@ async function fetchStalkerCatalogDirect(cfg) {
 }
 
 async function handleAdminLoadCatalogDirect(request, env, session) {
+  return jsonResponse(
+    {
+      ok: false,
+      code: "retired",
+      error: "Owner-side catalog loading has been retired. Approved devices connect directly to the assigned IPTV provider and load all available channels, movies, and series."
+    },
+    410
+  );
+}
+
+async function handleAdminLoadCatalogDirectLegacyUnused(request, env, session) {
   const body = await readJsonBody(request, 65536);
   if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
   const deviceId = cleanStr(body.device_id, 128);
@@ -5475,36 +5435,24 @@ function renderAdminHtml() {
   }
 
   function openApproveModal(d, defaultFree) {
-    openModal((defaultFree ? "Free Activation: " : "Save Config & Approve Device: ") + d.activation_code, async (box) => {
-      box.style.maxWidth = "560px";
-      const sumBox = mk("div", "Loading pre-approval summary...", "kpi");
+    openModal((defaultFree ? "Free Activation: " : "Approve Device: ") + d.activation_code, async (box) => {
+      box.style.maxWidth = "520px";
+      const sumBox = mk("div", "Checking assigned IPTV source...", "kpi");
       sumBox.style.marginBottom = "12px";
       box.appendChild(sumBox);
-
-      let allowAllCheck = null;
-      let summary = null;
       try {
-        summary = await api("/api/admin/device/approval-summary?device_id=" + encodeURIComponent(d.device_id));
+        const cfgResp = await api("/api/admin/device/iptv-config?device_id=" + encodeURIComponent(d.device_id));
+        const srcs = (cfgResp && cfgResp.sources) || [];
         clearEl(sumBox);
-        const srcText = (summary.sources || []).length
-          ? summary.sources.map((s) => s.display_name + " (" + s.source_type.toUpperCase() + ")").join(", ")
-          : "None assigned yet";
-        sumBox.appendChild(mk("div", "Assigned IPTV Source: " + srcText, ""));
-        sumBox.appendChild(mk("div", "Catalog Status: " + summary.catalog_status, "muted"));
-        const t = summary.totals || {};
-        ["live", "movie", "series", "catchup"].forEach((ct) => {
-          const r = t[ct] || { total: 0, allowed: 0, blocked: 0, mode: "DISABLE_ALL" };
-          sumBox.appendChild(mk("div", ct.toUpperCase() + ": Allowed " + r.allowed + " · Blocked " + r.blocked + " (Total " + r.total + " · " + r.mode + ")", "muted mono"));
-        });
-        if (!summary.has_explicit_permissions) {
-          const warnLbl = mk("label", ""); warnLbl.style.display = "flex"; warnLbl.style.alignItems = "center"; warnLbl.style.gap = "8px"; warnLbl.style.marginTop = "8px"; warnLbl.style.color = "var(--warn)";
-          allowAllCheck = document.createElement("input"); allowAllCheck.type = "checkbox"; allowAllCheck.style.width = "auto";
-          warnLbl.appendChild(allowAllCheck);
-          warnLbl.appendChild(mk("span", "Explicitly confirm approving with no saved per-channel restrictions."));
-          sumBox.appendChild(warnLbl);
+        if (srcs.length) {
+          sumBox.appendChild(mk("div", "Assigned IPTV Source: " + srcs.map((s) => s.display_name + " (" + s.source_type.toUpperCase() + ")").join(", "), ""));
+          sumBox.appendChild(mk("div", "Approved device will automatically receive the full available catalog directly from the IPTV provider.", "muted"));
+        } else {
+          sumBox.appendChild(mk("div", "No IPTV source assigned yet.", ""));
+          sumBox.appendChild(mk("div", "Assign credentials via IPTV Config before or after approval.", "muted"));
         }
-      } catch (err) {
-        sumBox.textContent = "Could not load approval summary: " + err.message;
+      } catch (_) {
+        sumBox.textContent = "Approved device will receive assigned IPTV credentials automatically.";
       }
 
       const lType = mk("label", "Activation Type");
@@ -5541,7 +5489,7 @@ function renderAdminHtml() {
 
       const btns = mk("div", "", "row");
       btns.style.marginTop = "16px";
-      const okBtn = mk("button", "Save Configuration & Approve", "ok");
+      const okBtn = mk("button", "Approve Device", "ok");
       const cancelBtn = mk("button", "Cancel");
       cancelBtn.addEventListener("click", () => { box.style.maxWidth = ""; closeModal(); });
       okBtn.addEventListener("click", async () => {
@@ -5551,18 +5499,16 @@ function renderAdminHtml() {
           is_lifetime: sDur.value === "lifetime",
           expires_at: sDur.value === "custom" && inExp.value ? new Date(inExp.value).toISOString() : "",
           amount_paid: inAmt.value.trim(),
-          reason: inNote.value.trim(),
-          require_permissions_saved: Boolean(summary && summary.sources && summary.sources.length > 0),
-          allow_all_confirmed: Boolean(allowAllCheck && allowAllCheck.checked)
+          reason: inNote.value.trim()
         };
         try {
           await api("/api/admin/device/approve", "POST", payload);
           box.style.maxWidth = "";
           closeModal();
-          showToast("Device approved with configured permissions.");
+          showToast("Device approved! Full catalog will load automatically on the device.");
           await loadAll();
         } catch (err) {
-          showToast("Approval blocked: " + err.message);
+          showToast("Approval failed: " + err.message);
         }
       });
       btns.appendChild(okBtn); btns.appendChild(cancelBtn);
@@ -5931,368 +5877,6 @@ function renderAdminHtml() {
     });
   }
 
-  function openContentPermissionsModal(d) {
-    openModal("Manage Channels & Content: " + d.activation_code, async (box) => {
-      box.style.maxWidth = "980px";
-      let pollTimer = null;
-      const stopPoll = () => { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } };
-      const statusEl = mk("div", "Loading permissions and real provider catalog...", "muted");
-      const unsavedBadge = mk("span", "Unsaved changes", "pill SUSPENDED hidden");
-      const syncBanner = mk("div", "", "muted"); syncBanner.style.margin = "6px 0";
-      const wrap = mk("div", "");
-      const closeBtn = mk("button", "Close"); closeBtn.style.marginTop = "12px";
-      closeBtn.addEventListener("click", () => { stopPoll(); box.style.maxWidth = ""; closeModal(); });
-      const headRow = mk("div", ""); headRow.style.display = "flex"; headRow.style.alignItems = "center"; headRow.style.gap = "8px"; headRow.style.flexWrap = "wrap";
-      headRow.appendChild(statusEl); headRow.appendChild(unsavedBadge);
-      box.appendChild(headRow); box.appendChild(syncBanner); box.appendChild(wrap); box.appendChild(closeBtn);
-
-      let permData;
-      try {
-        permData = await api("/api/admin/device/permissions?device_id=" + encodeURIComponent(d.device_id));
-      } catch (e) { statusEl.textContent = "Error: " + e.message; return; }
-      const sources = permData.sources || [];
-      if (!sources.length) {
-        statusEl.textContent = "Assign an IPTV source first via IPTV Config.";
-        return;
-      }
-
-      let activeSource = sources[0].source_key;
-      let activeType = "live";
-      let page = 1;
-      let mode = "ALLOW_ALL";
-      let selectedIds = new Set();
-      let selectedCats = new Set();
-      let dirty = false;
-      let lastItems = [];
-      let lastCategories = [];
-      let totalFiltered = 0;
-      let totalCatalog = 0;
-      let totalEnabledServer = 0;
-      let totalDisabledServer = 0;
-      let lastSyncState = null;
-
-      function setDirty(flag) {
-        dirty = flag;
-        unsavedBadge.classList.toggle("hidden", !flag);
-      }
-
-      function loadLocalRule() {
-        const r = (permData.rules || []).find((x) => x.source_key === activeSource && x.content_type === activeType);
-        mode = r ? r.mode : "ALLOW_ALL";
-        selectedIds = new Set((r && r.selected_ids) || []);
-        selectedCats = new Set((r && r.selected_categories) || []);
-        setDirty(false);
-      }
-      loadLocalRule();
-
-      function isCheckedByRule(it) {
-        const inSel = selectedIds.has(it.content_id) || (it.category_id && selectedCats.has(it.category_id));
-        if (mode === "ALLOW_ALL") return true;
-        if (mode === "DISABLE_ALL") return false;
-        if (mode === "ALLOW_SELECTED") return Boolean(inSel);
-        if (mode === "BLOCK_SELECTED") return !inSel;
-        return true;
-      }
-
-      const topRow = mk("div", "", "row");
-      const selSource = document.createElement("select");
-      sources.forEach((s) => { const o = document.createElement("option"); o.value = s.source_key; o.textContent = s.display_name + " (" + s.source_type.toUpperCase() + ")"; selSource.appendChild(o); });
-      const selType = document.createElement("select");
-      [["live", "Live TV"], ["movie", "Movies"], ["series", "Series"], ["catchup", "Catch-up"]].forEach(([v, t]) => {
-        const o = document.createElement("option"); o.value = v; o.textContent = t; selType.appendChild(o);
-      });
-      const selMode = document.createElement("select");
-      [
-        ["ALLOW_ALL", "Allow All Content"],
-        ["ALLOW_SELECTED", "Allow Selected Only (New Stay Blocked)"],
-        ["BLOCK_SELECTED", "Block Selected Content"],
-        ["DISABLE_ALL", "Disable All Content"]
-      ].forEach(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; selMode.appendChild(o); });
-      selMode.value = mode;
-      const btnLoadDirect = mk("button", "Load Channels", "primary"); btnLoadDirect.style.flex = "0";
-      const btnRefreshCat = mk("button", "Refresh via Device"); btnRefreshCat.style.flex = "0";
-      topRow.appendChild(selSource); topRow.appendChild(selType); topRow.appendChild(selMode); topRow.appendChild(btnLoadDirect); topRow.appendChild(btnRefreshCat);
-
-      const filterRow = mk("div", "", "row"); filterRow.style.marginTop = "8px";
-      const inSearch = mk("input"); inSearch.placeholder = "Search channel name or category...";
-      const selCat = document.createElement("select");
-      const selFilter = document.createElement("select");
-      [["all", "Show All"], ["enabled", "Show Enabled Only"], ["disabled", "Show Disabled Only"]].forEach(([v, t]) => {
-        const o = document.createElement("option"); o.value = v; o.textContent = t; selFilter.appendChild(o);
-      });
-      const btnSearch = mk("button", "Search", "primary"); btnSearch.style.flex = "0";
-      filterRow.appendChild(inSearch); filterRow.appendChild(selCat); filterRow.appendChild(selFilter); filterRow.appendChild(btnSearch);
-
-      const bulkRow = mk("div", "", "actions"); bulkRow.style.marginTop = "8px";
-      const bCheckAll = mk("button", "Check All (Full Catalog)");
-      const bUncheckAll = mk("button", "Uncheck All (Full Catalog)");
-      const bSave = mk("button", "Save Changes", "ok");
-      const bCopy = mk("button", "Copy To Device...");
-      bulkRow.appendChild(bCheckAll); bulkRow.appendChild(bUncheckAll); bulkRow.appendChild(bSave); bulkRow.appendChild(bCopy);
-
-      const countsLine = mk("div", "", "muted"); countsLine.style.margin = "8px 0";
-      const split = mk("div", ""); split.style.display = "grid"; split.style.gridTemplateColumns = "minmax(220px, 280px) 1fr"; split.style.gap = "12px"; split.style.marginTop = "6px";
-      const catPanel = mk("div", ""); catPanel.style.maxHeight = "340px"; catPanel.style.overflowY = "auto"; catPanel.style.border = "1px solid var(--border)"; catPanel.style.borderRadius = "10px"; catPanel.style.padding = "8px";
-      const listBox = mk("div", ""); listBox.style.maxHeight = "340px"; listBox.style.overflowY = "auto"; listBox.style.border = "1px solid var(--border)"; listBox.style.borderRadius = "10px"; listBox.style.padding = "8px";
-      split.appendChild(catPanel); split.appendChild(listBox);
-      const pager = mk("div", "", "actions"); pager.style.marginTop = "8px";
-
-      wrap.appendChild(topRow); wrap.appendChild(filterRow); wrap.appendChild(bulkRow); wrap.appendChild(countsLine); wrap.appendChild(split); wrap.appendChild(pager);
-
-      function updateMetaLine() {
-        const cs = lastSyncState || (permData.catalog_states || []).find((x) => x.source_key === activeSource);
-        const lastCat = cs && cs.last_catalog_refresh_at ? cs.last_catalog_refresh_at.slice(0, 19).replace("T", " ") : "Never";
-        const catStatus = cs && cs.sync_status ? cs.sync_status : "EMPTY";
-        const lastPerm = permData.sync_state && permData.sync_state.last_synced_at ? permData.sync_state.last_synced_at.slice(0, 19).replace("T", " ") : "Never";
-        statusEl.textContent = "Perm Rev: " + (permData.sync_state?.permission_revision || 0) + " (" + (permData.sync_state?.sync_status || "SYNCED") + ") · Last perm sync: " + lastPerm + " · Catalog: " + catStatus + " (Last refresh: " + lastCat + ")";
-        if (cs && cs.sync_status === "ERROR" && cs.sync_error) {
-          syncBanner.style.color = "var(--err)";
-          syncBanner.textContent = "Provider / Catalog Error: " + cs.sync_error;
-        } else if (cs && cs.refresh_requested_at) {
-          syncBanner.style.color = "var(--warn)";
-          syncBanner.textContent = "Device-assisted catalog refresh requested. Waiting for the customer device to upload its real channel list...";
-        } else if (mode === "ALLOW_SELECTED") {
-          syncBanner.style.color = "var(--muted)";
-          syncBanner.textContent = "Mode: Allow Selected Only — newly discovered channels stay blocked until explicitly checked.";
-        } else {
-          syncBanner.style.color = "var(--muted)";
-          syncBanner.textContent = "";
-        }
-        const scopeLabel = (selCat.value || inSearch.value.trim()) ? ("Filtered: " + totalFiltered) : ("Full catalog: " + totalCatalog);
-        countsLine.textContent = scopeLabel + " · Enabled: " + totalEnabledServer + " · Disabled: " + totalDisabledServer + " · Explicit IDs: " + selectedIds.size + " · Explicit Categories: " + selectedCats.size;
-        bCheckAll.textContent = (selCat.value || inSearch.value.trim()) ? "Check All Filtered (" + totalFiltered + ")" : "Check All (" + totalCatalog + ")";
-        bUncheckAll.textContent = (selCat.value || inSearch.value.trim()) ? "Uncheck All Filtered (" + totalFiltered + ")" : "Uncheck All (" + totalCatalog + ")";
-      }
-
-      function renderCategories() {
-        clearEl(catPanel);
-        catPanel.appendChild(mk("div", "Categories", "muted"));
-        if (!lastCategories.length) {
-          catPanel.appendChild(mk("div", "No categories loaded yet.", "muted"));
-          return;
-        }
-        lastCategories.forEach((c) => {
-          const catKey = c.category_id || c.category_name;
-          const cnt = Number(c.item_count || 0);
-          const enCnt = Number(c.enabled_count !== undefined ? c.enabled_count : (mode === "ALLOW_ALL" ? cnt : 0));
-          const row = mk("div", ""); row.style.display = "flex"; row.style.alignItems = "center"; row.style.gap = "6px"; row.style.padding = "4px 2px";
-          const cb = document.createElement("input"); cb.type = "checkbox"; cb.style.width = "auto";
-          cb.checked = cnt > 0 && enCnt >= cnt;
-          cb.indeterminate = enCnt > 0 && enCnt < cnt;
-          cb.addEventListener("change", async () => {
-            const action = cb.checked ? "check_category" : "uncheck_category";
-            await applyBulk(action, catKey);
-          });
-          const label = mk("button", (c.category_name || catKey) + " (" + enCnt + "/" + cnt + ")", "");
-          label.style.flex = "1"; label.style.textAlign = "left"; label.style.padding = "4px 6px"; label.style.fontSize = "12px";
-          if (selCat.value === catKey) label.classList.add("primary");
-          label.addEventListener("click", () => { selCat.value = selCat.value === catKey ? "" : catKey; page = 1; loadCatalog(); });
-          row.appendChild(cb); row.appendChild(label);
-          catPanel.appendChild(row);
-        });
-      }
-
-      async function applyBulk(action, categoryOverride) {
-        try {
-          const res = await api("/api/admin/device/permissions/bulk-set", "POST", {
-            device_id: d.device_id,
-            source_key: activeSource,
-            content_type: activeType,
-            action,
-            category: categoryOverride !== undefined ? categoryOverride : selCat.value,
-            q: inSearch.value.trim(),
-            mode
-          });
-          mode = res.mode;
-          selMode.value = mode;
-          selectedIds = new Set(res.selected_ids || []);
-          selectedCats = new Set(res.selected_categories || []);
-          setDirty(false);
-          showToast("Updated " + res.total_affected + " items (rev " + res.permission_revision + ").");
-          permData = await api("/api/admin/device/permissions?device_id=" + encodeURIComponent(d.device_id));
-          await loadCatalog();
-          await loadDevices();
-        } catch (err) {
-          showToast("Error: " + err.message);
-        }
-      }
-
-      async function loadCatalog() {
-        clearEl(listBox); clearEl(pager);
-        const q = encodeURIComponent(inSearch.value.trim());
-        const cat = encodeURIComponent(selCat.value);
-        const filt = encodeURIComponent(selFilter.value);
-        let resp;
-        try {
-          resp = await api("/api/admin/device/catalog?device_id=" + encodeURIComponent(d.device_id) + "&source_key=" + encodeURIComponent(activeSource) + "&type=" + activeType + "&q=" + q + "&category=" + cat + "&filter=" + filt + "&page=" + page + "&page_size=100");
-        } catch (e) { listBox.appendChild(mk("div", "Error: " + e.message, "muted")); return; }
-        lastItems = resp.items || [];
-        lastCategories = resp.categories || [];
-        totalFiltered = Number(resp.total || 0);
-        totalCatalog = Number(resp.total_catalog !== undefined ? resp.total_catalog : totalFiltered);
-        totalEnabledServer = Number(resp.total_enabled || 0);
-        totalDisabledServer = Number(resp.total_disabled || 0);
-        lastSyncState = resp.sync_state || null;
-
-        const prevCat = selCat.value;
-        clearEl(selCat);
-        const allOpt = document.createElement("option"); allOpt.value = ""; allOpt.textContent = "All Categories"; selCat.appendChild(allOpt);
-        lastCategories.forEach((c) => {
-          const o = document.createElement("option"); o.value = c.category_id || c.category_name; o.textContent = (c.category_name || c.category_id) + " (" + c.item_count + ")"; selCat.appendChild(o);
-        });
-        selCat.value = prevCat;
-
-        renderCategories();
-
-        if (!lastItems.length) {
-          listBox.appendChild(mk("div", totalCatalog === 0
-            ? "No channels loaded yet. Click 'Load Channels' to fetch directly from the IPTV provider, or 'Refresh via Device' if the provider restricts server connections."
-            : "No channels match the current search / filter.", "muted"));
-        } else {
-          lastItems.forEach((it) => {
-            const row = mk("label", ""); row.style.display = "flex"; row.style.alignItems = "center"; row.style.gap = "8px"; row.style.padding = "5px 6px"; row.style.margin = "0"; row.style.cursor = "pointer"; row.style.borderBottom = "1px solid rgba(255,255,255,0.05)";
-            const cb = document.createElement("input"); cb.type = "checkbox"; cb.style.width = "auto";
-            cb.checked = isCheckedByRule(it);
-            cb.addEventListener("change", () => {
-              if (mode === "ALLOW_ALL" || mode === "DISABLE_ALL") {
-                mode = cb.checked ? "ALLOW_SELECTED" : "BLOCK_SELECTED";
-                selMode.value = mode;
-                selectedIds.clear();
-                selectedCats.clear();
-              }
-              if (mode === "ALLOW_SELECTED") {
-                if (cb.checked) selectedIds.add(it.content_id);
-                else { selectedIds.delete(it.content_id); if (it.category_id) selectedCats.delete(it.category_id); }
-              } else if (mode === "BLOCK_SELECTED") {
-                if (cb.checked) { selectedIds.delete(it.content_id); if (it.category_id) selectedCats.delete(it.category_id); }
-                else selectedIds.add(it.content_id);
-              }
-              setDirty(true);
-              updateMetaLine();
-            });
-            row.appendChild(cb);
-            row.appendChild(mk("span", it.title + (it.category_name ? (" — " + it.category_name) : "")));
-            listBox.appendChild(row);
-          });
-        }
-        const pages = Math.max(1, Math.ceil(totalFiltered / 100));
-        const bPrev = mk("button", "Prev"); bPrev.disabled = page <= 1; bPrev.addEventListener("click", () => { page -= 1; loadCatalog(); });
-        const bNext = mk("button", "Next"); bNext.disabled = page >= pages; bNext.addEventListener("click", () => { page += 1; loadCatalog(); });
-        pager.appendChild(bPrev); pager.appendChild(mk("span", " Page " + page + " / " + pages + " ", "muted")); pager.appendChild(bNext);
-        updateMetaLine();
-      }
-
-      selSource.addEventListener("change", () => { activeSource = selSource.value; page = 1; loadLocalRule(); selMode.value = mode; loadCatalog(); });
-      selType.addEventListener("change", () => { activeType = selType.value; page = 1; loadLocalRule(); selMode.value = mode; loadCatalog(); });
-      selMode.addEventListener("change", () => { mode = selMode.value; setDirty(true); updateMetaLine(); });
-      btnSearch.addEventListener("click", () => { page = 1; loadCatalog(); });
-      selCat.addEventListener("change", () => { page = 1; loadCatalog(); });
-      selFilter.addEventListener("change", () => { page = 1; loadCatalog(); });
-      bCheckAll.addEventListener("click", () => applyBulk("check_all"));
-      bUncheckAll.addEventListener("click", () => applyBulk("uncheck_all"));
-
-      btnLoadDirect.addEventListener("click", async () => {
-        btnLoadDirect.disabled = true;
-        btnLoadDirect.textContent = "Loading...";
-        syncBanner.style.color = "var(--muted)";
-        syncBanner.textContent = "Connecting to provider & authenticating (handshake → profile → channels → movies → series)...";
-        try {
-          const res = await api("/api/admin/device/catalog/load-direct", "POST", { device_id: d.device_id, source_key: activeSource });
-          const c = res.counts || {};
-          showToast("Loaded " + res.total + " items (Live: " + (c.live || 0) + ", Movies: " + (c.movie || 0) + ", Series: " + (c.series || 0) + ").");
-          permData = await api("/api/admin/device/permissions?device_id=" + encodeURIComponent(d.device_id));
-          page = 1;
-          await loadCatalog();
-        } catch (err) {
-          syncBanner.style.color = "var(--err)";
-          syncBanner.textContent = "Direct load failed: " + err.message + " — If the provider blocks Cloudflare server IPs (HTTP 403), click 'Refresh via Device' so the customer's device loads it through its native IPTV client.";
-          showToast("Direct load failed: " + err.message);
-          await loadCatalog();
-        } finally {
-          btnLoadDirect.disabled = false;
-          btnLoadDirect.textContent = "Load Channels";
-        }
-      });
-
-      btnRefreshCat.addEventListener("click", async () => {
-        try {
-          await api("/api/admin/device/catalog/refresh", "POST", { device_id: d.device_id, source_key: activeSource });
-          showToast("Device-assisted catalog refresh requested.");
-          permData = await api("/api/admin/device/permissions?device_id=" + encodeURIComponent(d.device_id));
-          lastSyncState = (permData.catalog_states || []).find((x) => x.source_key === activeSource) || lastSyncState;
-          updateMetaLine();
-          stopPoll();
-          let ticks = 0;
-          pollTimer = setInterval(async () => {
-            ticks += 1;
-            if (ticks > 20) {
-              stopPoll();
-              syncBanner.style.color = "var(--warn)";
-              syncBanner.textContent = "Still waiting for the customer device to finish syncing. Keep SmartView open on the device (even on the approval screen) and click Refresh once online.";
-              return;
-            }
-            try {
-              const p = await api("/api/admin/device/permissions?device_id=" + encodeURIComponent(d.device_id));
-              permData = p;
-              const cs = (p.catalog_states || []).find((x) => x.source_key === activeSource);
-              if (cs && cs.sync_status === "SYNCED" && !cs.refresh_requested_at) {
-                stopPoll();
-                showToast("Catalog synced from customer device!");
-                await loadCatalog();
-              } else if (cs && cs.sync_status === "ERROR" && !cs.refresh_requested_at) {
-                stopPoll();
-                showToast("Device-assisted catalog sync reported an error.");
-                await loadCatalog();
-              }
-            } catch (_) {}
-          }, 3000);
-        } catch (err) {
-          showToast("Error: " + err.message);
-        }
-      });
-
-      bSave.addEventListener("click", async () => {
-        try {
-          const res = await api("/api/admin/device/permissions/save", "POST", {
-            device_id: d.device_id,
-            source_key: activeSource,
-            content_type: activeType,
-            mode,
-            selected_ids: Array.from(selectedIds),
-            selected_categories: Array.from(selectedCats)
-          });
-          setDirty(false);
-          showToast("Saved! Permission revision " + res.permission_revision + " queued for device sync.");
-          permData = await api("/api/admin/device/permissions?device_id=" + encodeURIComponent(d.device_id));
-          await loadCatalog();
-          await loadDevices();
-        } catch (err) {
-          showToast("Save error: " + err.message);
-        }
-      });
-
-      bCopy.addEventListener("click", async () => {
-        const toDev = prompt("Target Device ID to copy permissions to:");
-        if (!toDev) return;
-        const toSrc = prompt("Target Source Key on that device:", activeSource);
-        if (!toSrc) return;
-        try {
-          const res = await api("/api/admin/device/permissions/copy", "POST", {
-            from_device_id: d.device_id,
-            from_source_key: activeSource,
-            to_device_id: toDev.trim(),
-            to_source_key: toSrc.trim()
-          });
-          showToast("Copied " + res.copied + " permission rules.");
-        } catch (err) {
-          showToast("Copy error: " + err.message);
-        }
-      });
-
-      await loadCatalog();
-    });
-  }
-
   function openPriceModal(d) {
     openModal("Individual Price: " + d.activation_code, (box) => {
       box.appendChild(mk("div", "Leave blank to use the global default price.", "muted"));
@@ -6444,9 +6028,6 @@ function renderAdminHtml() {
         td4.appendChild(mk("div", "IPTV: " + d.iptv_enabled_count + "/" + d.iptv_source_count + " active (rev " + (d.iptv_config_revision || 0) + ")", "muted"));
         if (d.iptv_last_synced_at) td4.appendChild(mk("div", "Synced: " + String(d.iptv_last_synced_at).slice(0, 16).replace("T", " "), "muted"));
       }
-      if (d.permission_revision > 0) {
-        td4.appendChild(mk("div", "Perms rev " + d.permission_revision + " · " + (d.permission_sync_status || "PENDING"), "muted"));
-      }
       if (d.display_mode) {
         td4.appendChild(mk("div", "Display: " + d.display_mode, "muted"));
       }
@@ -6459,7 +6040,6 @@ function renderAdminHtml() {
       };
 
       addBtn("IPTV Config", "primary", () => openIptvConfigModal(d));
-      addBtn("Manage Channels & Content", "primary", () => openContentPermissionsModal(d));
       addBtn("Edit Customer", "", () => openCustomerEditModal(d));
       addBtn("Display Mode", "", () => openDisplayModeModal(d));
       addBtn("Device Audit", "", () => openDeviceAuditModal(d));

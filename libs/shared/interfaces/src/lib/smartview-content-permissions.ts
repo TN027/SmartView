@@ -186,44 +186,17 @@ export function evaluateSourceAllowed(
 export function evaluateContentPermission(
     index: CompiledPermissionIndex | null | undefined,
     source: { ownerManaged?: boolean; ownerManagedSourceKey?: string } | null | undefined,
-    contentType: ContentPermissionType,
-    contentId: string,
-    categoryId = '',
+    _contentType: ContentPermissionType,
+    _contentId: string,
+    _categoryId = '',
     nowMs: number = Date.now()
 ): PermissionDecision {
+    // Individual channel/movie/series/category restrictions are retired:
+    // approved devices receive the full catalog from owner-managed sources,
+    // while non-owner-managed manual sources remain strictly blocked.
     const sourceDecision = evaluateSourceAllowed(index, source, nowMs);
-    if (!sourceDecision.allowed || !index || !index.hasRestrictions) {
+    if (!sourceDecision.allowed) {
         return sourceDecision;
     }
-
-    const sourceKey = source?.ownerManagedSourceKey?.trim() ?? '';
-    if (!sourceKey) {
-        return sourceDecision;
-    }
-
-    const rule = index.rulesByKey.get(ruleMapKey(sourceKey, contentType));
-    if (!rule || rule.mode === 'ALLOW_ALL') {
-        return { allowed: true, reason: 'allowed' };
-    }
-    if (rule.mode === 'DISABLE_ALL') {
-        return { allowed: false, reason: 'disabled-all' };
-    }
-
-    const normalizedId = String(contentId ?? '').trim();
-    const normalizedCategory = String(categoryId ?? '').trim();
-    const idMatched = normalizedId !== '' && rule.ids.has(normalizedId);
-    const catMatched =
-        normalizedCategory !== '' && rule.categories.has(normalizedCategory);
-
-    if (rule.mode === 'ALLOW_SELECTED') {
-        // New channels remain blocked in ALLOW_SELECTED mode until explicitly enabled.
-        return idMatched || catMatched
-            ? { allowed: true, reason: 'allowed' }
-            : { allowed: false, reason: 'not-in-allowlist' };
-    }
-
-    // BLOCK_SELECTED
-    return idMatched || catMatched
-        ? { allowed: false, reason: 'blocked' }
-        : { allowed: true, reason: 'allowed' };
+    return { allowed: true, reason: 'allowed' };
 }

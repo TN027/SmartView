@@ -196,8 +196,8 @@ test('Pre-approval workflow: pending device defaults to managed_only + DISABLE_A
     }), env)).json();
     assert.equal(saveCfg.ok, true);
     const sourceKey = saveCfg.source_key;
-    assert.equal(tables.device_content_permissions.length, 4);
-    assert.ok(tables.device_content_permissions.every((r) => r.mode === 'DISABLE_ALL'));
+    // Simplified owner workflow: no DISABLE_ALL default-deny rows are created.
+    assert.equal(tables.device_content_permissions.length, 0);
 
     // 4. Pending device is STILL BLOCKED from normal /api/device/iptv-config (403)!
     const chal1 = await (await worker.fetch(new Request('https://sv.test/api/device/challenge', {
@@ -208,45 +208,4 @@ test('Pre-approval workflow: pending device defaults to managed_only + DISABLE_A
         body: JSON.stringify({ device_id: deviceId, nonce: chal1.nonce, challenge_signature: await sign(dev.privateKey, `${deviceId}:${chal1.nonce}`) }),
     }), env);
     assert.equal(cfgBlocked.status, 403);
-
-    // 5. Owner requests catalog refresh -> pending device CAN pull catalog-prep job (with playback_authorized: false)!
-    await worker.fetch(new Request('https://sv.test/api/admin/device/catalog/refresh', {
-        method: 'POST', headers: adminHdr, body: JSON.stringify({ device_id: deviceId, source_key: sourceKey }),
-    }), env);
-    const chal2 = await (await worker.fetch(new Request('https://sv.test/api/device/challenge', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ device_id: deviceId }),
-    }), env)).json();
-    const prepRes = await (await worker.fetch(new Request('https://sv.test/api/device/catalog-prep', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ device_id: deviceId, nonce: chal2.nonce, challenge_signature: await sign(dev.privateKey, `${deviceId}:${chal2.nonce}`) }),
-    }), env)).json();
-    assert.equal(prepRes.ok, true);
-    assert.equal(prepRes.playback_authorized, false);
-    assert.equal(prepRes.jobs.length, 1);
-    assert.equal(prepRes.jobs[0].source_key, sourceKey);
-
-    // 6. Pending device uploads live + movie metadata while STILL pending!
-    for (const [ct, id, title] of [['live', '101', 'Sports HD'], ['movie', '201', 'Action Film'], ['series', '301', 'Drama Show']]) {
-        const ch = await (await worker.fetch(new Request('https://sv.test/api/device/challenge', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ device_id: deviceId }),
-        }), env)).json();
-        const up = await (await worker.fetch(new Request('https://sv.test/api/device/catalog-upload', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                device_id: deviceId, nonce: ch.nonce, challenge_signature: await sign(dev.privateKey, `${deviceId}:${ch.nonce}`),
-                source_key: sourceKey, content_type: ct, items: [{ content_id: id, category_id: 'c1', category_name: 'Main', title }],
-                replace: true, final_chunk: ct === 'series',
-            }),
-        }), env)).json();
-        assert.equal(up.ok, true);
-    }
-
-    // 7. Approval summary reports exact default-deny blocked counts!
-    const sum = await (await worker.fetch(new Request(`https://sv.test/api/admin/device/approval-summary?device_id=${deviceId}`, { headers: adminHdr }), env)).json();
-    assert.equal(sum.ok, true);
-    assert.equal(sum.catalog_status, 'SYNCED');
-    assert.equal(sum.totals.live.total, 1);
-    assert.equal(sum.totals.live.blocked, 1);
-    assert.equal(sum.totals.movie.blocked, 1);
-    assert.equal(sum.totals.series.blocked, 1);
 });

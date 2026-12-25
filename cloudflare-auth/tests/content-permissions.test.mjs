@@ -429,13 +429,21 @@ test('3-device independent content permissions: Device A sports only, Device B e
     const idxA = compilePermissionIndex(polA, Date.now());
     const srcA = { ownerManaged: true, ownerManagedSourceKey: devs[0].src };
     assert.equal(idxA.displayMode, 'phone-landscape');
+    // Individual content restrictions are retired: server returns empty rules (ALLOW_ALL)
+    // so old DISABLE_ALL / ALLOW_SELECTED DB rows NEVER block approved owner-managed sources.
+    assert.deepEqual(polA.rules, []);
     assert.equal(evaluateContentPermission(idxA, srcA, 'live', 'ch-sp-1', 'cat-sports').allowed, true);
-    assert.equal(evaluateContentPermission(idxA, srcA, 'live', 'ch-ent-1', 'cat-ent').allowed, false);
-    // New channel MUST remain blocked in ALLOW_SELECTED mode!
-    assert.equal(evaluateContentPermission(idxA, srcA, 'live', 'ch-new-99', 'cat-news').allowed, false);
-    // Movies disabled completely.
-    assert.equal(evaluateContentPermission(idxA, srcA, 'movie', 'm-1', '').allowed, false);
-    // Managed-only blocks manual playlists!
+    assert.equal(evaluateContentPermission(idxA, srcA, 'live', 'ch-ent-1', 'cat-ent').allowed, true);
+    assert.equal(evaluateContentPermission(idxA, srcA, 'live', 'ch-new-99', 'cat-news').allowed, true);
+    assert.equal(evaluateContentPermission(idxA, srcA, 'movie', 'm-1', '').allowed, true);
+    // Even if a client still had an old cached DISABLE_ALL policy in localStorage,
+    // evaluateContentPermission() allows all owner-managed content!
+    const legacyDisableAll = compilePermissionIndex({
+        ...polA,
+        rules: [{ source_key: devs[0].src, content_type: 'live', mode: 'DISABLE_ALL', selected_ids: [], selected_categories: [] }],
+    }, Date.now());
+    assert.equal(evaluateContentPermission(legacyDisableAll, srcA, 'live', 'ch-ent-1', 'cat-ent').allowed, true);
+    // Managed-only strictly blocks manual playlists!
     assert.equal(evaluateSourceAllowed(idxA, { ownerManaged: false }).allowed, false);
     // Offline policy expiration blocks restricted device (does NOT fall back to unrestricted!).
     assert.equal(evaluateContentPermission(idxA, srcA, 'live', 'ch-sp-1', 'cat-sports', Date.now() + 25 * 60 * 60 * 1000).allowed, false);
@@ -444,7 +452,7 @@ test('3-device independent content permissions: Device A sports only, Device B e
     const idxB = compilePermissionIndex(polB, Date.now());
     const srcB = { ownerManaged: true, ownerManagedSourceKey: devs[1].src };
     assert.equal(evaluateContentPermission(idxB, srcB, 'live', 'ch-ent-1', 'cat-ent').allowed, true);
-    assert.equal(evaluateContentPermission(idxB, srcB, 'live', 'ch-sp-1', 'cat-sports').allowed, false);
+    assert.equal(evaluateContentPermission(idxB, srcB, 'live', 'ch-sp-1', 'cat-sports').allowed, true);
     // Mandatory owner-managed-only blocks manual playlists on ALL devices (A, B, and C).
     assert.equal(evaluateSourceAllowed(idxB, { ownerManaged: false }).allowed, false);
 

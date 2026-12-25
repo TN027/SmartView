@@ -44,6 +44,9 @@ export class WebPlayerRecoveryActions {
         const android = this.options.android();
         if (!android.isShell || !android.isEnabled() || this.webOptIn())
             return false;
+        // On Android shell, keep Video.js/VHS suppressed for natively playable
+        // streams — including after a native failure/unavailable result — so the
+        // app never silently drops into browser playback.
         return android.canOpen(this.options.currentPlayback());
     });
     readonly androidLinkStatus = computed(() => {

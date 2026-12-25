@@ -70,30 +70,38 @@ test('Rendered /admin HTML contains zero JS syntax errors and declares required 
         assert.ok(html.includes(`id="${id}"`), `Missing required element #${id}`);
     }
 
-    // Verify required event listeners & owner actions are wired.
+    // Verify required event listeners & simplified owner actions are wired.
     const combinedJs = scripts.map((s) => s.code).join('\n');
     for (const expected of [
         '$("authForm").addEventListener("submit"',
         '$("btnLogout").addEventListener("click"',
         'openIptvConfigModal',
-        'openContentPermissionsModal',
-        '/api/admin/device/catalog/load-direct',
-        '/api/admin/device/permissions/bulk-set',
-        'indeterminate',
-        'Load Channels',
-        'Unsaved changes',
         'openCustomerEditModal',
         'openDisplayModeModal',
         'openDeviceAuditModal',
         'openApproveModal',
-        '/api/admin/device/approval-summary',
-        'Save Configuration & Approve',
+        'Approve Device',
         'Managed-Only Mode: MANDATORY (ON)',
         'openExtendModal',
         'openPriceModal',
         'checkSession();',
     ]) {
         assert.ok(combinedJs.includes(expected), `Missing required JS handler: ${expected}`);
+    }
+    // Verify retired individual content permission UI is completely removed from /admin.
+    for (const removed of [
+        'openContentPermissionsModal',
+        'Manage Channels & Content',
+        'Load Channels',
+        'Refresh via Device',
+        'Allow Selected Only',
+        'Block Selected Content',
+        'Disable All Content',
+        'Check All (Full Catalog)',
+        'Uncheck All (Full Catalog)',
+        'Copy To Device...',
+    ]) {
+        assert.ok(!combinedJs.includes(removed) && !html.includes(removed), `Retired permission UI must be removed: ${removed}`);
     }
     assert.ok(html.includes('Developed by RaviPatidar'));
     assert.ok(html.includes('SHLOK07'));
@@ -282,7 +290,7 @@ test('Direct catalog loader blocks private/loopback SSRF URLs', async () => {
         }),
         env
     );
-    assert.equal(res.status, 400);
+    assert.equal(res.status, 410);
     const data = await res.json();
-    assert.equal(data.code, 'ssrf_blocked');
+    assert.equal(data.code, 'retired');
 });

@@ -111,16 +111,8 @@ export class SmartViewContentPermissionsService {
                 );
                 if (!resp || !resp.ok) return;
 
-                if (
-                    Array.isArray(resp.catalog_refresh_requests) &&
-                    resp.catalog_refresh_requests.length > 0
-                ) {
-                    this.pendingCatalogRefreshKeys.set(
-                        resp.catalog_refresh_requests.map((r) => r.source_key)
-                    );
-                } else {
-                    this.pendingCatalogRefreshKeys.set([]);
-                }
+                // Individual content permission restrictions & owner catalog refresh are retired.
+                this.pendingCatalogRefreshKeys.set([]);
 
                 // Trigger IPTV config sync if owner bumped config revision.
                 if (

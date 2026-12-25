@@ -999,9 +999,21 @@ public class MainActivity extends ComponentActivity {
 
     void playNative(String id, Object payload) {
         lastNativePlaybackRequestId = id;
-        Intent intent = smartViewAuthorized && prefs.nativePlayback() && resumed && pageReady && nativePlaybackId == null
+        if (nativePlaybackId != null && !nativePlaybackId.equals(id)) {
+            Log.w(ShellApp.TAG, "Replacing stale native playback session before starting new request");
+            String staleId = nativePlaybackId;
+            nativePlaybackId = null;
+            nativePlaybackContent = null;
+            NativePlayerActivity.finishRequest(staleId);
+            finishActivity(NATIVE_PLAYBACK_REQUEST);
+        }
+        Intent intent = smartViewAuthorized && prefs.nativePlayback() && resumed && pageReady
             ? NativePlaybackRequest.toIntent(this, payload) : null;
         if (intent == null) {
+            Log.w(ShellApp.TAG, "playNative declined: authorized=" + smartViewAuthorized
+                + " pref=" + prefs.nativePlayback()
+                + " resumed=" + resumed
+                + " pageReady=" + pageReady);
             replyToNativePlayback(id, null);
             deliverNativePlaybackCheckpoint();
             return;

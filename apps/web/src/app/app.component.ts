@@ -96,10 +96,6 @@ export class AppComponent implements OnInit {
     private authenticatedBooted = false;
     private displayModeResizeListener: (() => void) | null = null;
     private visibilitySyncBound = false;
-    private pendingCatalogPrepTimer: ReturnType<typeof setInterval> | null =
-        null;
-    private activeCatalogPollTimer: ReturnType<typeof setInterval> | null =
-        null;
     get mountWindowControls() {
         return (
             this.runtime.usesCustomWindowControls &&
@@ -225,19 +221,7 @@ export class AppComponent implements OnInit {
     ngOnInit() {
         this.translate.setDefaultLang(this.DEFAULT_LANG);
         this.initSettings();
-        void this.smartViewAuth.initialize().then(() => {
-            if (!this.smartViewAuth.unlocked()) {
-                void this.catalogSync.runPendingCatalogPrep();
-                if (!this.pendingCatalogPrepTimer) {
-                    this.pendingCatalogPrepTimer = setInterval(() => {
-                        if (document.hidden || this.smartViewAuth.unlocked()) {
-                            return;
-                        }
-                        void this.catalogSync.runPendingCatalogPrep();
-                    }, 20_000);
-                }
-            }
-        });
+        void this.smartViewAuth.initialize();
         if (this.smartViewAuth.unlocked() && !this.authenticatedBooted) {
             this.authenticatedBooted = true;
             this.startAuthenticatedApp();
@@ -245,36 +229,21 @@ export class AppComponent implements OnInit {
     }
 
     private startAuthenticatedApp(): void {
-        if (this.pendingCatalogPrepTimer) {
-            clearInterval(this.pendingCatalogPrepTimer);
-            this.pendingCatalogPrepTimer = null;
-        }
         this.triggerAutoUpdatePlaylists();
         this.store.dispatch(PlaylistActions.loadPlaylists());
         void this.contentPermissions
             .hydrateCachedPolicy()
             .then(() => this.contentPermissions.syncPermissions())
-            .then(() => this.iptvConfigSync.syncIfAuthorized())
-            .then(() => this.catalogSync.fulfillPendingRequests());
+            .then(() => this.iptvConfigSync.syncIfAuthorized());
         if (!this.visibilitySyncBound) {
             this.visibilitySyncBound = true;
             document.addEventListener('visibilitychange', () => {
                 if (!document.hidden && this.smartViewAuth.unlocked()) {
                     void this.contentPermissions
                         .syncPermissions()
-                        .then(() => this.catalogSync.fulfillPendingRequests());
-                } else if (!document.hidden && !this.smartViewAuth.unlocked()) {
-                    void this.catalogSync.runPendingCatalogPrep();
+                        .then(() => this.iptvConfigSync.syncIfAuthorized());
                 }
             });
-        }
-        if (!this.activeCatalogPollTimer) {
-            this.activeCatalogPollTimer = setInterval(() => {
-                if (document.hidden || !this.smartViewAuth.unlocked()) return;
-                void this.contentPermissions
-                    .syncPermissions()
-                    .then(() => this.catalogSync.fulfillPendingRequests());
-            }, 30_000);
         }
     }
 
