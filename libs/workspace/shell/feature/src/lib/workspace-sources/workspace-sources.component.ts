@@ -152,11 +152,7 @@ export class WorkspaceSourcesComponent {
         return this.translate.instant(key);
     });
 
-    readonly canCleanSources = computed(
-        () =>
-            this.runtime.supportsSourceHealth &&
-            this.playlists().some((p) => sourceHealthType(p))
-    );
+    readonly canCleanSources = computed(() => false);
     /** Sources last seen not responding, across every filter. */
     readonly failingCount = computed(
         () => this.playlists().filter((p) => this.bucketOf(p) === 'bad').length
@@ -193,46 +189,15 @@ export class WorkspaceSourcesComponent {
         });
     }
 
-    onAddPlaylist(type?: WorkspacePlaylistType): void {
-        this.workspaceActions.openAddPlaylistDialog(type);
+    onAddPlaylist(_type?: WorkspacePlaylistType): void {
+        return;
     }
 
-    onPaste(text: string): void {
-        this.workspaceActions.openAddPlaylistDialog('auto', text);
+    onPaste(_text: string): void {
+        return;
     }
 
     openCleanup(): void {
-        const dialogs = this.injector.get(MatDialog);
-        const refresh = this.injector.get(PlaylistRefreshActionService);
-        const activity = this.injector.get(SourceActivityService);
-        if (dialogs.getDialogById('source-cleanup')) return;
-        dialogs.open(SourceCleanupDialogComponent, {
-            ...dialogSize('lg'),
-            id: 'source-cleanup',
-            data: {
-                playlists: this.playlists(),
-                current: (id: string) =>
-                    this.playlists().find((p) => p._id === id),
-                protected: (id: string) =>
-                    (isLiveExternalPlayerSession(
-                        this.playback?.activeSession()
-                    ) &&
-                        this.playback?.activeSession()?.contentInfo
-                            ?.playlistId === id) ||
-                    activity.isBusy(id) ||
-                    refresh.isSourceBusy(id) ||
-                    !!this.imports?.isSourceBusy(id) ||
-                    this.removal.isPending(id) ||
-                    !!this.sourceList()?.isRefreshPending(id) ||
-                    this.playlists().find((p) => p._id === id)?.updateState ===
-                        PlaylistUpdateState.IN_PROGRESS,
-                removed: (id: string) =>
-                    this.store.dispatch(
-                        PlaylistActions.playlistRemovalCommitted({
-                            playlistId: id,
-                        })
-                    ),
-            },
-        });
+        return;
     }
 }

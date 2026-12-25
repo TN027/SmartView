@@ -445,12 +445,14 @@ test('3-device independent content permissions: Device A sports only, Device B e
     const srcB = { ownerManaged: true, ownerManagedSourceKey: devs[1].src };
     assert.equal(evaluateContentPermission(idxB, srcB, 'live', 'ch-ent-1', 'cat-ent').allowed, true);
     assert.equal(evaluateContentPermission(idxB, srcB, 'live', 'ch-sp-1', 'cat-sports').allowed, false);
-    assert.equal(evaluateSourceAllowed(idxB, { ownerManaged: false }).allowed, true); // managed_only OFF
+    // Mandatory owner-managed-only blocks manual playlists on ALL devices (A, B, and C).
+    assert.equal(evaluateSourceAllowed(idxB, { ownerManaged: false }).allowed, false);
 
     const polC = await fetchPolicy(devs[2]);
     const idxC = compilePermissionIndex(polC, Date.now());
-    assert.equal(idxC.hasRestrictions, false);
-    assert.equal(evaluateContentPermission(idxC, { ownerManaged: false }, 'live', 'anything', '').allowed, true);
+    assert.equal(idxC.managedOnly, true);
+    assert.equal(evaluateContentPermission(idxC, { ownerManaged: false }, 'live', 'anything', '').allowed, false);
+    assert.equal(evaluateContentPermission(idxC, { ownerManaged: true, ownerManagedSourceKey: devs[2].src }, 'live', 'anything', '').allowed, true);
 
     // Copy permissions from Device A -> Device C and verify audit log.
     const copyRes = await (await worker.fetch(req('/api/admin/device/permissions/copy', 'POST', {

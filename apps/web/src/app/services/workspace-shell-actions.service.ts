@@ -22,21 +22,9 @@ class AppWorkspaceShellActionsService implements WorkspaceShellActions {
     private readonly lazyDialog = inject(LazyMatDialog);
     private readonly router = inject(Router);
 
-    openAddPlaylistDialog(type?: WorkspacePlaylistType, paste?: string): void {
-        this.openDialog(
-            import('@iptvnator/playlist/import/feature'),
-            (dialog, { AddPlaylistDialogComponent }) => {
-                dialog.open(AddPlaylistDialogComponent, {
-                    // The method-card grid collapses through its own
-                    // breakpoints inside the large preset.
-                    ...dialogSize('lg'),
-                    data: {
-                        ...(type ? { type } : {}),
-                        ...(paste ? { paste } : {}),
-                    },
-                });
-            }
-        );
+    // Mandatory owner-managed-only mode: customers cannot add or import IPTV sources.
+    openAddPlaylistDialog(_type?: WorkspacePlaylistType, _paste?: string): void {
+        return;
     }
 
     openGlobalSearch(initialQuery = ''): void {

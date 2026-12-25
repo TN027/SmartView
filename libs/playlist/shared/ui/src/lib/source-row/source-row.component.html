@@ -154,17 +154,6 @@
             <button
                 mat-icon-button
                 type="button"
-                class="source-row__action source-row__edit"
-                [disabled]="busy()"
-                (click)="$event.stopPropagation(); editRequested.emit()"
-                [matTooltip]="'WORKSPACE.SOURCES.ROW.EDIT' | translate"
-                [attr.aria-label]="'WORKSPACE.SOURCES.ROW.EDIT' | translate"
-            >
-                <mat-icon>edit</mat-icon>
-            </button>
-            <button
-                mat-icon-button
-                type="button"
                 class="source-row__action source-row__more"
                 [disabled]="busy()"
                 [matMenuTriggerFor]="menu"
@@ -221,22 +210,6 @@
                 </button>
             }
         } @else {
-            <button mat-menu-item type="button" (click)="editRequested.emit()">
-                <mat-icon>edit</mat-icon>
-                <span>{{ 'WORKSPACE.SOURCES.ROW.EDIT' | translate }}</span>
-            </button>
-            @if (copyUrl()) {
-                <button
-                    mat-menu-item
-                    type="button"
-                    (click)="copyUrlToClipboard()"
-                >
-                    <mat-icon>content_copy</mat-icon>
-                    <span>{{
-                        'WORKSPACE.SOURCES.ROW.COPY_URL' | translate
-                    }}</span>
-                </button>
-            }
             <button mat-menu-item type="button" (click)="activated.emit()">
                 <mat-icon>arrow_forward</mat-icon>
                 <span>{{ 'WORKSPACE.SOURCES.ROW.OPEN' | translate }}</span>
@@ -248,16 +221,5 @@
                 <span>{{ 'SOURCE_HEALTH.RECHECK' | translate }}</span>
             </button>
         }
-        <mat-divider />
-        <button
-            mat-menu-item
-            type="button"
-            class="app-menu-item--danger"
-            [disabled]="busy() || !removable()"
-            (click)="removeRequested.emit()"
-        >
-            <mat-icon>delete</mat-icon>
-            <span>{{ 'HOME.PLAYLISTS.REMOVE' | translate }}</span>
-        </button>
     </ng-template>
 </mat-menu>

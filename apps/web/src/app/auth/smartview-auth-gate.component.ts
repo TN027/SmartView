@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 import {
     SMARTVIEW_APPROVAL_SLA_MESSAGE,
+    SMARTVIEW_CONTACT_NAME,
     SMARTVIEW_DEVELOPER_CREDIT,
     SMARTVIEW_WHATSAPP_NUMBER,
 } from './smartview-auth.config';
@@ -24,11 +25,16 @@ import { SmartViewAuthService } from './smartview-auth.service';
 export class SmartViewAuthGateComponent implements OnInit {
     readonly auth = inject(SmartViewAuthService);
     readonly developerCredit = SMARTVIEW_DEVELOPER_CREDIT;
+    readonly defaultContactName = SMARTVIEW_CONTACT_NAME;
     readonly defaultWhatsappNumber = SMARTVIEW_WHATSAPP_NUMBER;
     readonly defaultApprovalMessage = SMARTVIEW_APPROVAL_SLA_MESSAGE;
 
     readonly copiedCode = signal(false);
     readonly copiedWhatsapp = signal(false);
+
+    readonly contactName = computed(
+        () => this.auth.settings().contact_name || this.defaultContactName
+    );
 
     readonly whatsappNumber = computed(
         () => this.auth.settings().whatsapp_number || this.defaultWhatsappNumber

@@ -412,7 +412,8 @@ export class WorkspaceShellHeaderComponent {
             case 'parental-lock':
                 return this.parentalLockState() !== 'off';
             case 'add-source':
-                return true;
+                // Mandatory owner-managed-only mode: never show Add Source.
+                return false;
         }
     }
 

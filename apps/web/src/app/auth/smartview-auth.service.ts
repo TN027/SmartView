@@ -10,6 +10,7 @@ import {
     SMARTVIEW_AUTH_RECORD_KEY,
     SMARTVIEW_AUTH_REVERIFY_MS,
     SMARTVIEW_AUTH_STORE_NAME,
+    SMARTVIEW_CONTACT_NAME,
     SMARTVIEW_DEFAULT_INSTRUCTIONS,
     SMARTVIEW_DEVELOPER_CREDIT,
     SMARTVIEW_MAX_SCREENSHOT_DATA_URL_LEN,
@@ -32,6 +33,7 @@ export type SmartViewAuthStatus =
 export interface SmartViewPublicSettings {
     purchase_price?: string;
     currency?: string;
+    contact_name?: string;
     whatsapp_number: string;
     whatsapp_url: string;
     approval_message: string;
@@ -91,6 +93,7 @@ interface StoredIdentityRecord {
 const DEFAULT_SETTINGS: SmartViewPublicSettings = {
     purchase_price: '',
     currency: 'INR',
+    contact_name: SMARTVIEW_CONTACT_NAME,
     whatsapp_number: SMARTVIEW_WHATSAPP_NUMBER,
     whatsapp_url: SMARTVIEW_WHATSAPP_URL,
     approval_message: SMARTVIEW_APPROVAL_SLA_MESSAGE,
@@ -724,6 +727,55 @@ export class SmartViewAuthService implements OnDestroy {
         }).catch(() => undefined);
     }
 
+    async fetchCatalogPrepJobs(): Promise<
+        Array<{
+            source_key: string;
+            source_type: 'stalker' | 'xtream' | 'm3u';
+            config: Record<string, unknown>;
+        }>
+    > {
+        if (!this.identity || !this.identity.activationCode) return [];
+        const chalRes = await fetch(
+            `${SMARTVIEW_AUTH_API_URL}/api/device/challenge`,
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ device_id: this.identity.deviceId }),
+            }
+        );
+        const chalData = (await chalRes.json().catch(() => ({}))) as {
+            ok?: boolean;
+            nonce?: string;
+        };
+        if (!chalRes.ok || !chalData.ok || !chalData.nonce) return [];
+        const sig = await this.signWithDeviceKey(
+            `${this.identity.deviceId}:${chalData.nonce}`
+        );
+        const res = await fetch(
+            `${SMARTVIEW_AUTH_API_URL}/api/device/catalog-prep`,
+            {
+                method: 'POST',
+                cache: 'no-store',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    device_id: this.identity.deviceId,
+                    nonce: chalData.nonce,
+                    challenge_signature: sig,
+                }),
+            }
+        );
+        if (!res.ok) return [];
+        const data = (await res.json().catch(() => null)) as {
+            ok?: boolean;
+            jobs?: Array<{
+                source_key: string;
+                source_type: 'stalker' | 'xtream' | 'm3u';
+                config: Record<string, unknown>;
+            }>;
+        } | null;
+        return data?.ok && Array.isArray(data.jobs) ? data.jobs : [];
+    }
+
     async uploadCatalogChunk(payload: {
         source_key: string;
         content_type: 'live' | 'movie' | 'series' | 'catchup';
@@ -737,7 +789,7 @@ export class SmartViewAuthService implements OnDestroy {
         replace?: boolean;
         final_chunk?: boolean;
     }): Promise<boolean> {
-        if (!this.identity || !this.unlocked()) return false;
+        if (!this.identity || !this.identity.activationCode) return false;
         const chalRes = await fetch(
             `${SMARTVIEW_AUTH_API_URL}/api/device/challenge`,
             {

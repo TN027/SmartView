@@ -516,6 +516,7 @@ describe('SettingsAboutSectionComponent SmartView branding and WhatsApp support'
         expect(root.textContent).toContain('SmartView');
         expect(root.textContent).toContain('Developed by RaviPatidar');
         expect(root.textContent).toContain('SmartView Support');
+        expect(root.textContent).toContain('SHLOK07');
         expect(root.textContent).toContain('+91 6353017537');
         expect(root.textContent?.toLowerCase()).not.toContain('oksbi');
         expect(root.textContent?.toLowerCase()).not.toContain('donate via upi');

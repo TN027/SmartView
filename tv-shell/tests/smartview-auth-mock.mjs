@@ -6,7 +6,7 @@
  * Accepts either a Playwright BrowserContext (preferred — covers all pages in
  * the context) or a single Page.
  */
-export async function mockSmartViewAuth(target) {
+export async function mockSmartViewAuth(target, options = {}) {
     const subtle = webcrypto.subtle;
 
     const keys = await subtle.generateKey(
@@ -18,6 +18,20 @@ export async function mockSmartViewAuth(target) {
     const publicJwk = await subtle.exportKey('jwk', keys.publicKey);
     const devices = new Map();
     const challenges = new Map();
+    const managedSources = options?.managedSources || [];
+
+    async function signPayload(payloadObj) {
+        const encoded = Buffer.from(JSON.stringify(payloadObj)).toString('base64url');
+        const signature = await subtle.sign(
+            { name: 'ECDSA', hash: 'SHA-256' },
+            keys.privateKey,
+            Buffer.from(encoded)
+        );
+        return {
+            payload_b64: encoded,
+            signature_b64: Buffer.from(signature).toString('base64url'),
+        };
+    }
 
     await target.route(
         'https://iptv-ultra-api.shlokpatel303345.workers.dev/**',
@@ -56,6 +70,7 @@ export async function mockSmartViewAuth(target) {
                             currency: 'INR',
                             whatsapp_number: '+91 6353017537',
                             whatsapp_url: 'https://wa.me/916353017537',
+                            contact_name: 'SHLOK07',
                             approval_message: 'Automated test mode.',
                             payment_instructions: 'Automated test mode.',
                             allow_payment_proof: false,
@@ -192,27 +207,79 @@ export async function mockSmartViewAuth(target) {
                     });
                 }
 
-                case '/api/device/permissions':
-                    challenges.delete(body.nonce);
+                case '/api/device/permissions': {
+                    const spki = devices.get(body.device_id) || '';
+                    const nonce = body.nonce || '';
+                    challenges.delete(nonce);
+                    const now = Date.now();
+                    const permRev = managedSources.length ? 1 : 0;
+                    const knownRev = Number(body.known_revision ?? -1);
+                    if (knownRev >= 0 && knownRev === permRev) {
+                        return reply({
+                            ok: true,
+                            unchanged: true,
+                            permission_revision: permRev,
+                            managed_only: true,
+                            display_mode: '',
+                            config_revision: managedSources.length ? 1 : 0,
+                            catalog_refresh_requests: [],
+                        });
+                    }
+                    const signed = await signPayload({
+                        v: 1,
+                        app: 'SmartView',
+                        device_id: body.device_id,
+                        public_key_hash: createHash('sha256').update(spki).digest('hex'),
+                        permission_revision: permRev,
+                        managed_only: true,
+                        display_mode: '',
+                        issued_at_ms: now,
+                        offline_grace_ms: 86_400_000,
+                        nonce,
+                        rules: [],
+                    });
                     return reply({
                         ok: true,
-                        unchanged: true,
-                        permission_revision: 0,
-                        managed_only: false,
+                        unchanged: false,
+                        ...signed,
+                        permission_revision: permRev,
+                        managed_only: true,
                         display_mode: '',
-                        config_revision: 0,
+                        config_revision: managedSources.length ? 1 : 0,
                         catalog_refresh_requests: [],
                     });
+                }
 
-                case '/api/device/iptv-config':
+                case '/api/device/iptv-config': {
                     challenges.delete(body.nonce);
+                    const cfgRev = managedSources.length ? 1 : 0;
+                    const knownRev = Number(body.known_revision ?? -1);
+                    if (knownRev >= 0 && knownRev === cfgRev) {
+                        return reply({
+                            ok: true,
+                            unchanged: true,
+                            config_revision: cfgRev,
+                            managed_only: true,
+                            sources: [],
+                        });
+                    }
                     return reply({
                         ok: true,
-                        unchanged: true,
-                        config_revision: 0,
-                        managed_only: false,
-                        sources: [],
+                        unchanged: false,
+                        config_revision: cfgRev,
+                        managed_only: true,
+                        sources: managedSources,
                     });
+                }
+
+                case '/api/device/iptv-config/ack':
+                case '/api/device/permissions/ack':
+                    challenges.delete(body.nonce);
+                    return reply({ ok: true, applied_revision: Number(body.applied_revision || 0), sync_status: 'SYNCED' });
+
+                case '/api/device/catalog-prep':
+                    challenges.delete(body.nonce);
+                    return reply({ ok: true, jobs: [], playback_authorized: false });
 
                 default:
                     return reply({ ok: false, error: 'Not mocked' }, 404);

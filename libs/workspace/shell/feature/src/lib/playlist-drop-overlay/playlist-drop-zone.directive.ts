@@ -48,27 +48,20 @@ export class PlaylistDropZoneDirective implements OnInit {
     onDragEnter(event: DragEvent): void {
         if (!this.isFileDrag(event)) return;
         event.preventDefault();
-        this.dragDepth += 1;
-        if (this.overlayState().kind === 'rejected') return;
-        this.overlayState.set({ kind: 'dragging' });
+        // Mandatory owner-managed-only mode: file drag-drop import is disabled.
     }
 
     @HostListener('dragover', ['$event'])
     onDragOver(event: DragEvent): void {
         if (!this.isFileDrag(event)) return;
         event.preventDefault();
-        if (event.dataTransfer) {
-            event.dataTransfer.dropEffect = 'copy';
-        }
     }
 
     @HostListener('dragleave', ['$event'])
     onDragLeave(event: DragEvent): void {
         if (!this.isFileDrag(event)) return;
-        this.dragDepth = Math.max(0, this.dragDepth - 1);
-        if (this.dragDepth === 0 && this.overlayState().kind === 'dragging') {
-            this.overlayState.set({ kind: 'idle' });
-        }
+        this.dragDepth = 0;
+        this.overlayState.set({ kind: 'idle' });
     }
 
     @HostListener('drop', ['$event'])
@@ -76,23 +69,7 @@ export class PlaylistDropZoneDirective implements OnInit {
         if (!this.isFileDrag(event)) return;
         event.preventDefault();
         this.dragDepth = 0;
-
-        const file = event.dataTransfer?.files?.[0];
-        if (!file) {
-            this.overlayState.set({ kind: 'idle' });
-            return;
-        }
-
-        const result = await this.importService.importFile(file);
-        if (result.ok === true) {
-            this.overlayState.set({ kind: 'idle' });
-            this.notifications.success('WORKSPACE.SHELL.DROP_IMPORT_SUCCESS', {
-                title: result.title,
-            });
-            return;
-        }
-
-        this.flashRejection(result.reason);
+        this.overlayState.set({ kind: 'idle' });
     }
 
     private isFileDrag(event: DragEvent): boolean {

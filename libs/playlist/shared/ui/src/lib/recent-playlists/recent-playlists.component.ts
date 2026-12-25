@@ -115,11 +115,12 @@ export class RecentPlaylistsComponent {
         return filter.type !== 'all' || filter.status !== 'all';
     });
 
-    /** Every source except those whose delete is pending. */
+    /** Mandatory owner-managed-only mode: expose ONLY owner-managed sources. */
     readonly playlists = computed(() => {
         const pending = this.removal.pendingIds();
         return this.allPlaylists().filter(
-            (playlist) => !pending.has(playlist._id)
+            (playlist) =>
+                playlist.ownerManaged === true && !pending.has(playlist._id)
         );
     });
 
@@ -217,21 +218,14 @@ export class RecentPlaylistsComponent {
         }
     }
 
-    edit(playlist: PlaylistMeta): void {
-        void openPlaylistInfoDialog(this.dialog, playlist);
+    edit(_playlist: PlaylistMeta): void {
+        // Mandatory owner-managed-only mode: customers cannot edit IPTV credentials.
+        return;
     }
 
-    /** Deletes with Undo; the active source hands over to its neighbour. */
-    remove(playlist: PlaylistMeta): void {
-        if (this.refresh.isRefreshing(playlist._id)) {
-            return;
-        }
-        const next = replacementAfterRemoval(
-            this.visiblePlaylists(),
-            playlist._id,
-            (row) => !this.removal.canTakeOver(row._id)
-        );
-        this.removal.remove(playlist, next);
+    /** Disabled in mandatory owner-managed-only mode. */
+    remove(_playlist: PlaylistMeta): void {
+        return;
     }
 
     /** Refreshing from this page, or from the playlist switcher. */
@@ -254,9 +248,9 @@ export class RecentPlaylistsComponent {
         );
     }
 
-    /** Nothing else (a refresh, the startup auto-refresh) holds it. */
-    isRemovable(item: PlaylistMeta): boolean {
-        return !this.activity.isBusy(item._id);
+    /** Disabled in mandatory owner-managed-only mode. */
+    isRemovable(_item: PlaylistMeta): boolean {
+        return false;
     }
 
     busyMessage(item: PlaylistMeta): string {
@@ -287,8 +281,8 @@ export class RecentPlaylistsComponent {
         }
     }
 
-    onAddPlaylist(type?: PlaylistType): void {
-        this.addPlaylistClicked.emit(type);
+    onAddPlaylist(_type?: PlaylistType): void {
+        return;
     }
 
     isDeletePending(playlistId: string): boolean {

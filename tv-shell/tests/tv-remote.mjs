@@ -74,128 +74,44 @@ async function reach(re, keys = ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLef
 }
 
 console.log('1. load');
-await mockSmartViewAuth(context);
+await mockSmartViewAuth(context, {
+    managedSources: [
+        {
+            source_key: 'src_ci_mock_xtream',
+            source_type: 'xtream',
+            display_name: 'Mock portal',
+            revision: 1,
+            config: {
+                displayName: 'Mock portal',
+                serverUrl: PROVIDER,
+                username: 'user',
+                password: 'pass',
+            },
+        },
+    ],
+});
 await page.goto(URL_, { waitUntil: 'networkidle' });
 await waitForSmartViewUnlocked(page);
-await page.waitForTimeout(1500);
+await page.waitForTimeout(2500);
 await snap('loaded');
 check(await page.evaluate(() => !!window.__tvShell), 'TV layer present');
 check(await page.evaluate(() => !document.getElementById('initial-splash')), 'Angular bootstrapped');
 console.log('  focused:', await focused());
 
-console.log('1b. real Material checkbox remains reachable and visibly focused');
+console.log('1b. mandatory owner-managed mode removes Add Source everywhere');
 await page.goto(URL_ + '/workspace/sources', { waitUntil: 'networkidle' });
 await waitForSmartViewUnlocked(page);
-const addStalker = page.getByRole('button', { name: /Add Stalker/i });
-await addStalker.hover();
-check(await addStalker.evaluate((button) => getComputedStyle(button).cursor !== 'none'),
-    'TV navigation leaves the mouse cursor visible over a source button');
-await addStalker.click();
-const materialDialog = page.locator('mat-dialog-container');
-const dialogHeading = materialDialog.getByRole('heading').first();
-await dialogHeading.hover();
-check(await dialogHeading.evaluate((heading) => getComputedStyle(heading).cursor !== 'none'),
-    'the mouse cursor stays visible after clicking to open a dialog');
-const materialCheckbox = materialDialog.locator('mat-checkbox input[type="checkbox"]').first();
-await materialCheckbox.waitFor({ state: 'attached' });
-const advancedSettings = materialDialog.locator('details').filter({ has: page.locator('mat-checkbox') });
-if (!(await advancedSettings.evaluate((details) => details.open))) await advancedSettings.locator('summary').click();
-await materialCheckbox.waitFor({ state: 'visible' });
-await materialDialog.locator('input[type="text"]').first().focus();
-const materialFocus = await reach(/^input.*mdc-checkbox__native-control/, ['ArrowDown'], 30);
-check(!!materialFocus, 'D-pad reaches the transparent native input of a visible Material checkbox');
-if (materialFocus) {
-    const materialInput = page.locator('mat-checkbox input[type="checkbox"]:focus');
-    const checked = await materialInput.isChecked();
-    check(await materialInput.evaluate((input) => {
-        const style = getComputedStyle(input.closest('mat-checkbox'));
-        return style.opacity !== '0' && style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0;
-    }), 'focus ring is painted on the visible Material component');
-    await key('Enter');
-    check(await materialInput.isChecked() !== checked, 'OK toggles the real Material checkbox once');
-    await key('Enter');
-    check(await materialInput.isChecked() === checked, 'another OK restores its original state');
-}
-// The footer sits right under the scrolling body: Down visits the controls scrolled past its
-// edge before Cancel, which is nearer the middle of a full-width field. Each field is focused
-// from the top of the body, so it scrolls in at the bottom edge with the next control clipped.
-const dialogBody = materialDialog.locator('mat-dialog-content');
-const focusFromTop = async (selector) => {
-    await dialogBody.evaluate((body) => { body.scrollTop = 0; });
-    await materialDialog.locator(selector).focus();
-};
-await focusFromTop('#serialNumber');
-check(/mdc-checkbox__native-control/.test(await key('ArrowDown')), 'Down from the serial number reaches the checkbox below it, not the footer');
-await focusFromTop('#signature2');
-check(/#username\b/.test(await key('ArrowDown')), 'Down from the last device field enters the credentials row before the footer');
-await key('Escape');
-await expect(materialDialog).toBeHidden();
-
-console.log('2. rail → Sources → "Add Xtream" with the D-pad only');
-await page.goto(URL_ + '/workspace/dashboard');
-await waitForSmartViewUnlocked(page);
-await expect(page.getByRole('link', { name: 'Dashboard', exact: true })).toBeFocused();
-await key('ArrowDown');
-await expect(page.getByRole('link', { name: 'Sources', exact: true })).toBeFocused();
-await key('Enter');
-await page.waitForURL('**/workspace/sources');
-const addM3u = page.getByRole('button', { name: 'Add M3U', exact: true });
-await expect(addM3u).toBeVisible();
-// Down enters the paste field. Right reaches its action, which has the
-// same name as the header button. Down then visits the source types.
-const welcome = page.locator('app-welcome-paste');
-await key('ArrowDown', 3);
-await expect(welcome.getByRole('textbox')).toBeFocused();
-await key('ArrowRight');
-await expect(welcome.getByRole('button', { name: 'Add source', exact: true })).toBeFocused();
-await key('ArrowDown');
-await expect(addM3u).toBeFocused();
-await key('ArrowDown');
-await expect(page.getByRole('button', { name: 'Add Xtream', exact: true })).toBeFocused();
-await snap('sources');
-await key('Enter');
-await expect(materialDialog).toBeVisible();
-await expect.poll(async () => (await state()).scope).toBe('overlay');
-
-console.log('3. fill the Xtream form');
-check(await page.evaluate(() => /Xtream/i.test((document.querySelector('.apd-method.active') || {}).textContent || '')), 'method "Xtream credentials" preselected by the "Add Xtream" card');
-const fields = [
-    [/title|titre/i, 'Mock portal'],
-    [/server|serveur|url/i, PROVIDER],
-];
-for (const [re, value] of fields) {
-    const field = await reach(new RegExp('^input.*' + re.source, 'i'), ['ArrowDown'], 12);
-    expect(field, `D-pad reaches the ${re.source} field`).toBeTruthy();
-    await page.keyboard.type(value, { delay: 5 });
-}
-// Username and Password share a row under the full-width Server URL: one Down enters
-// the row at Username (not at the narrower Password), one Right moves on to Password.
-check(/^input#username/i.test(await key('ArrowDown')), 'one Down from Server URL lands on Username');
-await page.keyboard.type('user', { delay: 5 });
-check(/^input#password/i.test(await key('ArrowRight')), 'one Right from Username lands on Password');
-await page.keyboard.type('pass', { delay: 5 });
-await snap('form-filled');
-// Arrows reach the page only while the caret can still move: Left at the end of the
-// typed value is the browser's, Left at the start is the D-pad's (the layer stops it).
-await page.evaluate(() => {
-    window.__arrowSeen = 0;
-    window.addEventListener('keydown', (e) => { if (e.key.startsWith('Arrow')) window.__arrowSeen += 1; });
-});
-await page.keyboard.press('ArrowLeft');
-const passedThrough = await page.evaluate(() => window.__arrowSeen);
-await page.evaluate(() => document.activeElement.setSelectionRange(0, 0));
-await page.keyboard.press('ArrowLeft');
-await page.waitForTimeout(200);
-const takenByDpad = (await page.evaluate(() => window.__arrowSeen)) === passedThrough;
-check(passedThrough === 1 && takenByDpad, 'arrows pass through a text field only while the caret can move');
-let f = await reach(/^button.*"Add"$|^button.*\bAdd\b/i, ['ArrowDown', 'ArrowRight', 'ArrowRight', 'ArrowRight'], 12);
-check(!!f, 'submit button focused: ' + f);
-await key('Enter');
-await page.waitForTimeout(3500);
+await page.waitForTimeout(1500);
+check((await page.locator('[data-test-id="header-add-source"]').count()) === 0, 'header Add Source button removed');
+check((await page.getByRole('button', { name: /Add M3U|Add Xtream|Add Stalker|Add source/i }).count()) === 0, 'no Add Source buttons rendered on Sources page');
+const mockRow = page.getByText('Mock portal').first();
+await expect(mockRow).toBeVisible({ timeout: 10000 });
+await mockRow.click();
+await page.waitForTimeout(2500);
 await snap('after-submit');
 let st = await state();
 console.log('  url:', page.url());
-check(/xtream|portal|workspace/i.test(page.url()) && st.scope === 'document', 'dialog closed, portal opened: ' + st.active);
+check(/xtream|portal|workspace/i.test(page.url()) && st.scope === 'document', 'owner-managed portal opened: ' + st.active);
 
 console.log('3b. source switcher keeps its expanded combobox keyboard navigation');
 await page.locator('[data-test-id="playlist-switcher-trigger"]').focus();
@@ -255,7 +171,7 @@ check(menuEvents.keyboard === 2 && menuEvents.mouse === 1,
     'Menu honors keyboard handling and preserves the mouse fallback when unhandled');
 
 console.log('4. browse Live TV with the D-pad');
-f = await reach(/\[Live/i, ['ArrowLeft', 'ArrowDown']);
+let f = await reach(/\[Live/i, ['ArrowLeft', 'ArrowDown']);
 console.log('  focused:', f);
 await key('Enter');
 await page.waitForTimeout(1500);

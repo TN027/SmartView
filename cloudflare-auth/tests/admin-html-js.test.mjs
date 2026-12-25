@@ -86,6 +86,9 @@ test('Rendered /admin HTML contains zero JS syntax errors and declares required 
         'openDisplayModeModal',
         'openDeviceAuditModal',
         'openApproveModal',
+        '/api/admin/device/approval-summary',
+        'Save Configuration & Approve',
+        'Managed-Only Mode: MANDATORY (ON)',
         'openExtendModal',
         'openPriceModal',
         'checkSession();',
@@ -93,6 +96,7 @@ test('Rendered /admin HTML contains zero JS syntax errors and declares required 
         assert.ok(combinedJs.includes(expected), `Missing required JS handler: ${expected}`);
     }
     assert.ok(html.includes('Developed by RaviPatidar'));
+    assert.ok(html.includes('SHLOK07'));
     assert.ok(!html.includes('Made by Ravi Patidar · TN027'));
 });
 
@@ -212,6 +216,7 @@ test('Public /api/app/settings exposes WhatsApp approval and NEVER exposes legac
     assert.equal(body.ok, true);
     assert.equal(body.settings.whatsapp_number, '+91 6353017537');
     assert.equal(body.settings.whatsapp_url, 'https://wa.me/916353017537');
+    assert.equal(body.settings.contact_name, 'SHLOK07');
     assert.equal(body.settings.support_contact, 'Developed by RaviPatidar');
     assert.equal(body.settings.allow_payment_proof, false);
     assert.equal('upi_id' in body.settings, false);

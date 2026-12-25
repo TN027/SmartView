@@ -45,10 +45,11 @@ const LICENSE_REFRESH_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
 const ACTIVATION_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const DEFAULT_PAYEE_NAME = "SmartView";
 const DEFAULT_SUPPORT = "Developed by RaviPatidar";
+const DEFAULT_CONTACT_NAME = "SHLOK07";
 const DEFAULT_WHATSAPP_NUMBER = "+91 6353017537";
 const DEFAULT_WHATSAPP_URL = "https://wa.me/916353017537";
 const DEFAULT_INSTRUCTIONS =
-  "Your request will be reviewed within 24 hours. Please contact us on WhatsApp (+91 6353017537) and share your activation code.";
+  "Your request will be reviewed within 24 hours. Contact: SHLOK07 · WhatsApp: +91 6353017537.";
 const MAX_SCREENSHOT_BYTES = 700 * 1024; // 700 KB binary
 const ALLOWED_SCREENSHOT_MIMES = new Set([
   "image/jpeg",
@@ -117,6 +118,9 @@ export default {
       if (method === "POST" && path === "/api/device/permissions/ack") {
         return await handleDevicePermissionsAck(request, env);
       }
+      if (method === "POST" && path === "/api/device/catalog-prep") {
+        return await handleDeviceCatalogPrepFetch(request, env);
+      }
       if (method === "POST" && path === "/api/device/catalog-upload") {
         return await handleDeviceCatalogUpload(request, env);
       }
@@ -176,6 +180,9 @@ export default {
         if (method === "GET" && path.startsWith("/api/admin/payment/screenshot/")) {
           const idStr = path.slice("/api/admin/payment/screenshot/".length);
           return await handleAdminPaymentScreenshot(idStr, env);
+        }
+        if (method === "GET" && path === "/api/admin/device/approval-summary") {
+          return await handleAdminDeviceApprovalSummary(url, env);
         }
         if (method === "POST" && path === "/api/admin/device/approve") {
           return await handleAdminDeviceApprove(request, env, session);
@@ -343,6 +350,7 @@ async function handleHealth(env) {
       app: "SmartView",
       publisher: "TN027",
       developer: "RaviPatidar",
+      contact_name: DEFAULT_CONTACT_NAME,
       database: dbConnected ? "connected" : "error",
       schema_ready: schemaReady,
       smartview_migration_ready: screenshotTableReady,
@@ -385,6 +393,7 @@ async function handlePublicSettings(env) {
         currency: row.currency || "INR",
         whatsapp_number: DEFAULT_WHATSAPP_NUMBER,
         whatsapp_url: DEFAULT_WHATSAPP_URL,
+        contact_name: DEFAULT_CONTACT_NAME,
         approval_message: DEFAULT_INSTRUCTIONS,
         payment_instructions: sanitizePublicInstructions(row.payment_instructions),
         allow_payment_proof: false,
@@ -557,17 +566,25 @@ async function handleDeviceRegister(request, env) {
     return jsonResponse({ ok: false, error: "Could not allocate activation code. Retry." }, 500, true);
   }
 
-  await env.MY_DB.prepare(
-    `INSERT INTO devices (
-       device_id, activation_code, public_key_spki, public_key_hash,
-       device_name, device_model, android_version, app_version, platform,
-       status, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_PAYMENT', ?, ?)`
-  ).bind(
-    deviceId, activationCode, publicKeySpki, publicKeyHash,
-    deviceName, deviceModel, androidVersion, appVersion, platform,
-    nowIso, nowIso
-  ).run();
+  await env.MY_DB.batch([
+    env.MY_DB.prepare(
+      `INSERT INTO devices (
+         device_id, activation_code, public_key_spki, public_key_hash,
+         device_name, device_model, android_version, app_version, platform,
+         status, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_PAYMENT', ?, ?)`
+    ).bind(
+      deviceId, activationCode, publicKeySpki, publicKeyHash,
+      deviceName, deviceModel, androidVersion, appVersion, platform,
+      nowIso, nowIso
+    ),
+    // Mandatory owner-managed-only policy for all newly registered devices.
+    env.MY_DB.prepare(
+      `INSERT INTO device_iptv_policies (device_id, managed_only, config_revision, updated_by, updated_at)
+       VALUES (?, 1, 0, 'system', ?)
+       ON CONFLICT(device_id) DO NOTHING`
+    ).bind(deviceId, nowIso)
+  ]);
 
   const settings = await loadAppSettings(env);
   return jsonResponse(
@@ -940,6 +957,7 @@ async function handleMobileInfo(url, env) {
       currency: settings.currency || "INR",
       whatsapp_number: DEFAULT_WHATSAPP_NUMBER,
       whatsapp_url: DEFAULT_WHATSAPP_URL,
+      contact_name: DEFAULT_CONTACT_NAME,
       approval_message: DEFAULT_INSTRUCTIONS,
       payment_instructions: sanitizePublicInstructions(settings.payment_instructions),
       allow_payment_proof: false
@@ -1533,6 +1551,96 @@ async function handleAdminPaymentScreenshot(idStr, env) {
   return new Response(bytes, { status: 200, headers });
 }
 
+async function buildDeviceApprovalSummary(env, deviceId) {
+  const sources = (
+    await env.MY_DB.prepare(
+      "SELECT source_key, source_type, display_name, enabled, revision, sync_status FROM device_iptv_configs WHERE device_id = ? ORDER BY id ASC"
+    ).bind(deviceId).all()
+  ).results || [];
+  const catalogStates = (
+    await env.MY_DB.prepare(
+      "SELECT * FROM device_catalog_sync_state WHERE device_id = ?"
+    ).bind(deviceId).all()
+  ).results || [];
+  const rules = (
+    await env.MY_DB.prepare(
+      "SELECT source_key, content_type, mode, selected_ids_json, selected_categories_json FROM device_content_permissions WHERE device_id = ?"
+    ).bind(deviceId).all()
+  ).results || [];
+
+  const totals = {
+    live: { total: 0, allowed: 0, blocked: 0, mode: "DISABLE_ALL" },
+    movie: { total: 0, allowed: 0, blocked: 0, mode: "DISABLE_ALL" },
+    series: { total: 0, allowed: 0, blocked: 0, mode: "DISABLE_ALL" },
+    catchup: { total: 0, allowed: 0, blocked: 0, mode: "DISABLE_ALL" }
+  };
+
+  for (const cs of catalogStates) {
+    totals.live.total += Number(cs.live_count || 0);
+    totals.movie.total += Number(cs.movie_count || 0);
+    totals.series.total += Number(cs.series_count || 0);
+    totals.catchup.total += Number(cs.catchup_count || 0);
+  }
+
+  for (const src of sources) {
+    for (const ct of ["live", "movie", "series", "catchup"]) {
+      const cs = catalogStates.find((c) => c.source_key === src.source_key);
+      const count = cs ? Number(cs[`${ct}_count`] || 0) : 0;
+      const rule = rules.find((r) => r.source_key === src.source_key && r.content_type === ct);
+      const mode = rule ? rule.mode : "DISABLE_ALL";
+      totals[ct].mode = mode;
+      if (mode === "ALLOW_ALL") {
+        totals[ct].allowed += count;
+      } else if (mode === "DISABLE_ALL") {
+        totals[ct].blocked += count;
+      } else {
+        let selIds = new Set();
+        let selCats = new Set();
+        try { selIds = new Set(JSON.parse(rule.selected_ids_json || "[]").map(String)); } catch (_) {}
+        try { selCats = new Set(JSON.parse(rule.selected_categories_json || "[]").map(String)); } catch (_) {}
+        if (count > 0) {
+          const rows = (
+            await env.MY_DB.prepare(
+              "SELECT content_id, category_id FROM device_catalog_items WHERE device_id = ? AND source_key = ? AND content_type = ? LIMIT 10000"
+            ).bind(deviceId, src.source_key, ct).all()
+          ).results || [];
+          for (const r of rows) {
+            const matched = selIds.has(String(r.content_id)) || (r.category_id && selCats.has(String(r.category_id)));
+            const isAllowed = mode === "ALLOW_SELECTED" ? matched : !matched;
+            if (isAllowed) totals[ct].allowed += 1;
+            else totals[ct].blocked += 1;
+          }
+        }
+      }
+    }
+  }
+
+  let catalogStatus = "NOT_LOADED";
+  if (catalogStates.some((c) => c.sync_status === "ERROR")) catalogStatus = "ERROR";
+  else if (catalogStates.some((c) => c.refresh_requested_at)) catalogStatus = "PENDING";
+  else if (catalogStates.some((c) => c.sync_status === "SYNCED")) {
+    const sum = totals.live.total + totals.movie.total + totals.series.total;
+    catalogStatus = sum > 0 ? "SYNCED" : "EMPTY";
+  }
+
+  return {
+    sources,
+    catalog_status: catalogStatus,
+    has_explicit_permissions: rules.length > 0,
+    totals,
+    catalog_states: catalogStates
+  };
+}
+
+async function handleAdminDeviceApprovalSummary(url, env) {
+  const deviceId = cleanStr(url.searchParams.get("device_id"), 128);
+  if (!isValidDeviceId(deviceId)) {
+    return jsonResponse({ ok: false, error: "Valid device_id is required." }, 400);
+  }
+  const summary = await buildDeviceApprovalSummary(env, deviceId);
+  return jsonResponse({ ok: true, ...summary });
+}
+
 async function handleAdminDeviceApprove(request, env, session) {
   const body = await readJsonBody(request, 65536);
   if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
@@ -1542,8 +1650,21 @@ async function handleAdminDeviceApprove(request, env, session) {
   const reason = cleanStr(body.reason, 300);
   const isLifetime = body.is_lifetime !== false && !body.expires_at;
   const expiresAtRaw = cleanStr(body.expires_at, 64);
+  const requirePermissionsSaved = body.require_permissions_saved === true;
+  const allowAllConfirmed = body.allow_all_confirmed === true;
 
   if (!deviceId) return jsonResponse({ ok: false, error: "device_id is required." }, 400);
+
+  // Fail-closed pre-approval check: never silently approve unrestricted when owner required saved rules.
+  if (requirePermissionsSaved && !allowAllConfirmed) {
+    const summary = await buildDeviceApprovalSummary(env, deviceId);
+    if (summary.sources.length === 0) {
+      return jsonResponse({ ok: false, error: "Assign an IPTV source before approving with required configuration." }, 400);
+    }
+    if (!summary.has_explicit_permissions) {
+      return jsonResponse({ ok: false, error: "Save content permissions in Manage Channels & Content before approving (or explicitly confirm Allow All)." }, 400);
+    }
+  }
 
   let expiresAtIso = null;
   if (!isLifetime && expiresAtRaw) {
@@ -2254,8 +2375,9 @@ async function ensureAndBumpDeviceIptvPolicy(env, deviceId, actor) {
   const nowIso = new Date().toISOString();
   await env.MY_DB.prepare(
     `INSERT INTO device_iptv_policies (device_id, managed_only, config_revision, updated_by, updated_at)
-     VALUES (?, 0, 1, ?, ?)
+     VALUES (?, 1, 1, ?, ?)
      ON CONFLICT(device_id) DO UPDATE SET
+       managed_only = 1,
        config_revision = device_iptv_policies.config_revision + 1,
        updated_by = excluded.updated_by,
        updated_at = excluded.updated_at`
@@ -2263,7 +2385,102 @@ async function ensureAndBumpDeviceIptvPolicy(env, deviceId, actor) {
   const row = await env.MY_DB.prepare(
     "SELECT managed_only, config_revision, refresh_requested_at FROM device_iptv_policies WHERE device_id = ?"
   ).bind(deviceId).first();
-  return row || { managed_only: 0, config_revision: 1, refresh_requested_at: null };
+  return row || { managed_only: 1, config_revision: 1, refresh_requested_at: null };
+}
+
+/**
+ * Narrowly-scoped challenge verifier for PRE-APPROVAL catalog preparation ONLY.
+ * Permits PENDING_PAYMENT / PAYMENT_SUBMITTED / ACTIVE devices to upload
+ * metadata-only catalogs or fulfill owner-requested catalog prep.
+ * Blocks SUSPENDED, REVOKED, REJECTED, EXPIRED, and unregistered devices.
+ * NEVER grants normal playback authorization or unlocks customer UI.
+ */
+async function verifyDeviceChallengeForCatalogPrep(env, body) {
+  const deviceId = cleanStr(body.device_id, 128);
+  const nonce = cleanStr(body.nonce, 128);
+  const challengeSignatureB64 = cleanStr(body.challenge_signature, 512);
+  if (!isValidDeviceId(deviceId) || !nonce || !challengeSignatureB64) {
+    return { errorResponse: jsonResponse({ ok: false, error: "device_id, nonce, and challenge_signature are required." }, 400, true) };
+  }
+  const device = await env.MY_DB.prepare(
+    "SELECT device_id, public_key_spki FROM devices WHERE device_id = ?"
+  ).bind(deviceId).first();
+  if (!device) {
+    return { errorResponse: jsonResponse({ ok: false, error: "Device not registered." }, 404, true) };
+  }
+  const nowMs = Date.now();
+  const chal = await env.MY_DB.prepare(
+    "SELECT nonce, device_id, expires_at, used FROM device_challenges WHERE nonce = ?"
+  ).bind(nonce).first();
+  if (!chal || chal.device_id !== deviceId || chal.used !== 0 || chal.expires_at < nowMs) {
+    return { errorResponse: jsonResponse({ ok: false, error: "Challenge expired or invalid." }, 401, true) };
+  }
+  const consumeRes = await env.MY_DB.prepare(
+    "UPDATE device_challenges SET used = 1 WHERE nonce = ? AND used = 0"
+  ).bind(nonce).run();
+  if (!consumeRes.meta || consumeRes.meta.changes !== 1) {
+    return { errorResponse: jsonResponse({ ok: false, error: "Challenge replay rejected." }, 401, true) };
+  }
+  const sigValid = await verifyDeviceSignature(device.public_key_spki, `${deviceId}:${nonce}`, challengeSignatureB64);
+  if (!sigValid) {
+    return { errorResponse: jsonResponse({ ok: false, error: "Device signature verification failed." }, 401, true) };
+  }
+  const eff = await resolveDeviceStatus(env, deviceId, nowMs);
+  if (!["PENDING_PAYMENT", "PAYMENT_SUBMITTED", "ACTIVE"].includes(eff.effectiveStatus)) {
+    return {
+      errorResponse: jsonResponse(
+        { ok: false, license_status: eff.effectiveStatus, error: "Device is not eligible for catalog preparation." },
+        403,
+        true
+      )
+    };
+  }
+  return { deviceId, nowMs, effectiveStatus: eff.effectiveStatus };
+}
+
+async function handleDeviceCatalogPrepFetch(request, env) {
+  const ip = getClientIp(request);
+  if (!(await checkRateLimit(env, `catprep:${ip}`, 60, 300))) {
+    return jsonResponse({ ok: false, error: "Too many catalog prep requests." }, 429, true);
+  }
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400, true);
+  const auth = await verifyDeviceChallengeForCatalogPrep(env, body);
+  if (auth.errorResponse) return auth.errorResponse;
+  const { deviceId } = auth;
+
+  // ONLY return sources where the OWNER explicitly requested a catalog refresh!
+  const pending = (
+    await env.MY_DB.prepare(
+      `SELECT c.source_key, c.source_type, c.config_encrypted, c.config_iv, c.key_version
+       FROM device_catalog_sync_state s
+       INNER JOIN device_iptv_configs c
+         ON c.device_id = s.device_id AND c.source_key = s.source_key
+       WHERE s.device_id = ? AND s.refresh_requested_at IS NOT NULL AND c.enabled = 1
+       LIMIT 5`
+    ).bind(deviceId).all()
+  ).results || [];
+
+  if (!pending.length) {
+    return jsonResponse({ ok: true, jobs: [], playback_authorized: false }, 200, true);
+  }
+  if (!env.IPTV_CONFIG_ENCRYPTION_KEY) {
+    return jsonResponse({ ok: false, error: "Encryption key not configured." }, 503, true);
+  }
+  const jobs = [];
+  for (const row of pending) {
+    try {
+      const cfg = await decryptIptvConfig(env, deviceId, row.source_key, row.config_encrypted, row.config_iv, row.key_version);
+      jobs.push({
+        source_key: row.source_key,
+        source_type: row.source_type,
+        config: cfg
+      });
+    } catch (_) {
+      // Skip undecryptable source without crashing other jobs.
+    }
+  }
+  return jsonResponse({ ok: true, jobs, playback_authorized: false }, 200, true);
 }
 
 async function verifyDeviceChallengeForConfig(env, body) {
@@ -2329,7 +2546,8 @@ async function handleDeviceIptvConfigFetch(request, env) {
     "SELECT managed_only, config_revision, refresh_requested_at FROM device_iptv_policies WHERE device_id = ?"
   ).bind(deviceId).first();
   const configRevision = policy ? Number(policy.config_revision || 0) : 0;
-  const managedOnly = Boolean(policy && policy.managed_only === 1);
+  // Mandatory owner-managed-only mode for all SmartView customer devices.
+  const managedOnly = true;
 
   if (knownRevision >= 0 && knownRevision === configRevision) {
     return jsonResponse(
@@ -2559,6 +2777,22 @@ async function handleAdminSaveIptvConfig(request, env, session) {
       encrypted.configEncrypted, encrypted.configIv, encrypted.keyVersion,
       syncStatus, session.username, nowIso, nowIso
     ).run();
+    // Default-deny for newly assigned sources (never overwrites existing explicit owner rules!).
+    const devRow = await env.MY_DB.prepare("SELECT status FROM devices WHERE device_id = ?").bind(deviceId).first();
+    if (devRow && devRow.status !== "ACTIVE") {
+      await env.MY_DB.batch(
+        ["live", "movie", "series", "catchup"].map((ct) =>
+          env.MY_DB.prepare(
+            `INSERT INTO device_content_permissions (
+               device_id, source_key, content_type, mode, selected_ids_json, selected_categories_json,
+               policy_revision, sync_status, updated_by, updated_at
+             ) VALUES (?, ?, ?, 'DISABLE_ALL', '[]', '[]', 1, 'PENDING', ?, ?)
+             ON CONFLICT(device_id, source_key, content_type) DO NOTHING`
+          ).bind(deviceId, sourceKey, ct, session.username, nowIso)
+        )
+      );
+      await bumpDevicePermissionRevision(env, deviceId);
+    }
   }
 
   const policy = await ensureAndBumpDeviceIptvPolicy(env, deviceId, session.username);
@@ -2669,7 +2903,8 @@ async function handleAdminIptvPolicy(request, env, session) {
   const body = await readJsonBody(request, 65536);
   if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
   const deviceId = cleanStr(body.device_id, 128);
-  const managedOnly = Boolean(body.managed_only);
+  // Mandatory owner-managed-only mode cannot be disabled for customer devices.
+  const managedOnly = true;
   if (!isValidDeviceId(deviceId)) {
     return jsonResponse({ ok: false, error: "Valid device_id is required." }, 400);
   }
@@ -2779,7 +3014,8 @@ async function handleDevicePermissionsFetch(request, env) {
   ).bind(deviceId).first();
 
   const permissionRevision = syncState ? Number(syncState.permission_revision || 0) : 0;
-  const managedOnly = Boolean(iptvPolicy && iptvPolicy.managed_only === 1);
+  // Mandatory owner-managed-only mode for all SmartView customer devices.
+  const managedOnly = true;
   const displayMode = (displayPolicy && displayPolicy.display_mode) || "";
   const offlineGraceMs =
     syncState && Number(syncState.offline_grace_ms) > 0
@@ -2913,7 +3149,7 @@ async function handleDeviceCatalogUpload(request, env) {
   const body = await readJsonBody(request, 512000);
   if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400, true);
 
-  const auth = await verifyDeviceChallengeForConfig(env, body);
+  const auth = await verifyDeviceChallengeForCatalogPrep(env, body);
   if (auth.errorResponse) return auth.errorResponse;
   const { deviceId } = auth;
 
@@ -3819,6 +4055,49 @@ async function fetchStalkerCatalogDirect(cfg) {
     };
     items.push(item);
     if (hasCatchup) items.push({ ...item, content_type: "catchup" });
+  }
+
+  // Also fetch Stalker Movies (VOD) & Series with bounded pagination (metadata only).
+  for (const [stalkerType, mappedType, defaultCat] of [["vod", "movie", "Movies"], ["series", "series", "Series"]]) {
+    try {
+      const catResp = await fetchJsonSafely(`${endpoint}?type=${stalkerType}&action=get_categories&JsHttpRequest=1-xml`, authHeaders).catch(() => ({}));
+      const catMap = new Map();
+      if (Array.isArray(catResp?.js)) {
+        for (const c of catResp.js) {
+          if (c && c.id !== undefined) {
+            catMap.set(String(c.id), cleanStr(String(c.title || c.name || c.id), 120));
+          }
+        }
+      }
+      const maxPages = 15; // Safe bounded ceiling for Worker CPU/subrequest limits
+      for (let p = 1; p <= maxPages; p++) {
+        const listResp = await fetchJsonSafely(
+          `${endpoint}?type=${stalkerType}&action=get_ordered_list&category=*&p=${p}&JsHttpRequest=1-xml`,
+          authHeaders
+        ).catch(() => null);
+        const pageItems = Array.isArray(listResp?.js?.data) ? listResp.js.data : [];
+        if (!pageItems.length) break;
+        for (const entry of pageItems) {
+          if (!entry || entry.id === undefined) continue;
+          const cid = String(entry.category_id || "");
+          const title = cleanStr(String(entry.name || entry.o_name || entry.title || entry.id), 200);
+          if (!title) continue;
+          items.push({
+            content_type: mappedType,
+            content_id: cleanStr(String(entry.id), 120),
+            category_id: cleanStr(cid, 120),
+            category_name: catMap.get(cid) || cleanStr(String(entry.category_title || cid || defaultCat), 120),
+            title,
+            has_catchup: false
+          });
+        }
+        const total = Number(listResp?.js?.total_items || 0);
+        const perPage = Number(listResp?.js?.max_page_items || pageItems.length || 14);
+        if (total > 0 && p * perPage >= total) break;
+      }
+    } catch (_) {
+      // Keep live items if a portal restricts vod/series endpoints.
+    }
   }
   return items;
 }
@@ -4759,8 +5038,8 @@ function renderAdminHtml() {
       <h2 style="margin-top:0;">SmartView Approval &amp; App Settings</h2>
       <div class="kpi" style="margin-bottom:14px;">
         <div class="lbl">Customer Approval Channel (WhatsApp Only)</div>
-        <div style="margin-top:4px;font-size:14px;">WhatsApp: <strong class="mono">+91 6353017537</strong> · <span class="muted">https://wa.me/916353017537</span> · Review target: 24 hours.</div>
-        <div class="muted" style="margin-top:4px;">Legacy UPI details are no longer exposed to customers or public API responses. Historical payment records remain archived under Payments &amp; Proofs.</div>
+        <div style="margin-top:4px;font-size:14px;">Contact: <strong>SHLOK07</strong> · WhatsApp: <strong class="mono">+91 6353017537</strong> · <span class="muted">https://wa.me/916353017537</span> · Review target: 24 hours.</div>
+        <div class="muted" style="margin-top:4px;">Mandatory owner-managed-only mode is active on all platforms. Legacy UPI details are never exposed to customers or public API responses.</div>
       </div>
       <div class="row">
         <div><label>Default Price (Owner Internal)</label><input id="setPrice" placeholder="e.g. 499 (or blank)" /></div>
@@ -4915,7 +5194,38 @@ function renderAdminHtml() {
   }
 
   function openApproveModal(d, defaultFree) {
-    openModal((defaultFree ? "Free Activation: " : "Approve Device: ") + d.activation_code, (box) => {
+    openModal((defaultFree ? "Free Activation: " : "Save Config & Approve Device: ") + d.activation_code, async (box) => {
+      box.style.maxWidth = "560px";
+      const sumBox = mk("div", "Loading pre-approval summary...", "kpi");
+      sumBox.style.marginBottom = "12px";
+      box.appendChild(sumBox);
+
+      let allowAllCheck = null;
+      let summary = null;
+      try {
+        summary = await api("/api/admin/device/approval-summary?device_id=" + encodeURIComponent(d.device_id));
+        clearEl(sumBox);
+        const srcText = (summary.sources || []).length
+          ? summary.sources.map((s) => s.display_name + " (" + s.source_type.toUpperCase() + ")").join(", ")
+          : "None assigned yet";
+        sumBox.appendChild(mk("div", "Assigned IPTV Source: " + srcText, ""));
+        sumBox.appendChild(mk("div", "Catalog Status: " + summary.catalog_status, "muted"));
+        const t = summary.totals || {};
+        ["live", "movie", "series", "catchup"].forEach((ct) => {
+          const r = t[ct] || { total: 0, allowed: 0, blocked: 0, mode: "DISABLE_ALL" };
+          sumBox.appendChild(mk("div", ct.toUpperCase() + ": Allowed " + r.allowed + " · Blocked " + r.blocked + " (Total " + r.total + " · " + r.mode + ")", "muted mono"));
+        });
+        if (!summary.has_explicit_permissions) {
+          const warnLbl = mk("label", ""); warnLbl.style.display = "flex"; warnLbl.style.alignItems = "center"; warnLbl.style.gap = "8px"; warnLbl.style.marginTop = "8px"; warnLbl.style.color = "var(--warn)";
+          allowAllCheck = document.createElement("input"); allowAllCheck.type = "checkbox"; allowAllCheck.style.width = "auto";
+          warnLbl.appendChild(allowAllCheck);
+          warnLbl.appendChild(mk("span", "Explicitly confirm approving with no saved per-channel restrictions."));
+          sumBox.appendChild(warnLbl);
+        }
+      } catch (err) {
+        sumBox.textContent = "Could not load approval summary: " + err.message;
+      }
+
       const lType = mk("label", "Activation Type");
       const sType = document.createElement("select");
       [["paid", "Paid Activation"], ["free", "Free / Complimentary Activation"]].forEach(([v, t]) => {
@@ -4950,9 +5260,9 @@ function renderAdminHtml() {
 
       const btns = mk("div", "", "row");
       btns.style.marginTop = "16px";
-      const okBtn = mk("button", "Confirm Approval", "ok");
+      const okBtn = mk("button", "Save Configuration & Approve", "ok");
       const cancelBtn = mk("button", "Cancel");
-      cancelBtn.addEventListener("click", closeModal);
+      cancelBtn.addEventListener("click", () => { box.style.maxWidth = ""; closeModal(); });
       okBtn.addEventListener("click", async () => {
         const payload = {
           device_id: d.device_id,
@@ -4960,10 +5270,19 @@ function renderAdminHtml() {
           is_lifetime: sDur.value === "lifetime",
           expires_at: sDur.value === "custom" && inExp.value ? new Date(inExp.value).toISOString() : "",
           amount_paid: inAmt.value.trim(),
-          reason: inNote.value.trim()
+          reason: inNote.value.trim(),
+          require_permissions_saved: Boolean(summary && summary.sources && summary.sources.length > 0),
+          allow_all_confirmed: Boolean(allowAllCheck && allowAllCheck.checked)
         };
-        closeModal();
-        await runAction("/api/admin/device/approve", payload);
+        try {
+          await api("/api/admin/device/approve", "POST", payload);
+          box.style.maxWidth = "";
+          closeModal();
+          showToast("Device approved with configured permissions.");
+          await loadAll();
+        } catch (err) {
+          showToast("Approval blocked: " + err.message);
+        }
       });
       btns.appendChild(okBtn); btns.appendChild(cancelBtn);
       [lType, sType, lDur, sDur, lExp, inExp, lAmt, inAmt, lNote, inNote, btns].forEach((el) => box.appendChild(el));
@@ -5037,19 +5356,11 @@ function renderAdminHtml() {
           ? ("Encrypted at rest (AES-256-GCM) · Config Rev: " + (resp.policy?.config_revision || 0) + (resp.policy?.refresh_requested_at ? " · Refresh pending" : ""))
           : "WARNING: Set Cloudflare secret IPTV_CONFIG_ENCRYPTION_KEY before saving IPTV sources.";
 
-        // Optional managed-only policy (disabled by default) + Force Refresh
+        // Mandatory owner-managed-only policy (enforced for all customer devices) + Force Refresh
         const polBar = mk("div", "", "row");
         polBar.style.margin = "10px 0 14px";
-        const polBtn = mk("button", resp.policy?.managed_only ? "Managed-Only: ON (click to disable)" : "Managed-Only: OFF (default)", resp.policy?.managed_only ? "warn" : "");
-        polBtn.addEventListener("click", async () => {
-          await api("/api/admin/device/iptv-config/policy", "POST", {
-            device_id: d.device_id,
-            managed_only: !(resp.policy?.managed_only)
-          });
-          showToast("Managed-only policy updated.");
-          await refreshPanel();
-          await loadDevices();
-        });
+        const polBadge = mk("div", "Managed-Only Mode: MANDATORY (ON)", "pill ACTIVE");
+        polBadge.style.display = "inline-flex"; polBadge.style.alignItems = "center"; polBadge.style.justifyContent = "center";
         const refBtn = mk("button", "Request Sync Refresh", "");
         refBtn.addEventListener("click", async () => {
           await api("/api/admin/device/iptv-config/refresh", "POST", { device_id: d.device_id });
@@ -5057,7 +5368,7 @@ function renderAdminHtml() {
           await refreshPanel();
           await loadDevices();
         });
-        polBar.appendChild(polBtn);
+        polBar.appendChild(polBadge);
         polBar.appendChild(refBtn);
         bodyWrap.appendChild(polBar);
 

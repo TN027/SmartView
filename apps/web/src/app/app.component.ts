@@ -221,7 +221,11 @@ export class AppComponent implements OnInit {
     ngOnInit() {
         this.translate.setDefaultLang(this.DEFAULT_LANG);
         this.initSettings();
-        void this.smartViewAuth.initialize();
+        void this.smartViewAuth.initialize().then(() => {
+            if (!this.smartViewAuth.unlocked()) {
+                void this.catalogSync.runPendingCatalogPrep();
+            }
+        });
         if (this.smartViewAuth.unlocked() && !this.authenticatedBooted) {
             this.authenticatedBooted = true;
             this.startAuthenticatedApp();

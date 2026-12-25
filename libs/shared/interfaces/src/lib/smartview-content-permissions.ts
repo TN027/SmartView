@@ -137,7 +137,8 @@ export function compilePermissionIndex(
         );
         rulesByKey.set(ruleMapKey(key, type), { mode, ids, categories });
     }
-    const managedOnly = policy.managed_only === true;
+    // Mandatory owner-managed-only mode for all SmartView customer devices.
+    const managedOnly = true;
     const grace =
         Number.isFinite(policy.offline_grace_ms) && policy.offline_grace_ms > 0
             ? Math.min(policy.offline_grace_ms, 7 * 24 * 60 * 60 * 1000)

@@ -55,7 +55,7 @@ export class SmartViewIptvConfigSyncService {
     private readonly store = inject(Store);
 
     private syncInFlight: Promise<void> | null = null;
-    readonly managedOnlyPolicy = signal(readStoredMeta().managedOnly);
+    readonly managedOnlyPolicy = signal(true);
     readonly lastSyncedRevision = signal(readStoredMeta().configRevision);
     readonly lastSyncedAt = signal(readStoredMeta().lastSyncedAt);
 
@@ -72,8 +72,8 @@ export class SmartViewIptvConfigSyncService {
                 );
                 if (!resp || !resp.ok) return;
 
-                const nextManagedOnly = resp.managed_only === true;
-                this.managedOnlyPolicy.set(nextManagedOnly);
+                const nextManagedOnly = true;
+                this.managedOnlyPolicy.set(true);
 
                 if (resp.unchanged) {
                     writeStoredMeta({

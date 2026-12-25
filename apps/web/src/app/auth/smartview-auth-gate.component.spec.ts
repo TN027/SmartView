@@ -19,6 +19,7 @@ describe('SmartViewAuthGateComponent', () => {
         ensureQrSpy = jest.fn().mockResolvedValue(undefined);
 
         const settings: SmartViewPublicSettings = {
+            contact_name: 'SHLOK07',
             whatsapp_number: '+91 6353017537',
             whatsapp_url: 'https://wa.me/916353017537',
             approval_message:
@@ -65,6 +66,7 @@ describe('SmartViewAuthGateComponent', () => {
         const text = fixture.nativeElement.textContent as string;
         expect(text).toContain('SmartView');
         expect(text).toContain('Developed by RaviPatidar');
+        expect(text).toContain('SHLOK07');
         expect(text).toContain('Owner Approval Required');
         expect(text).toContain('24 hours');
         expect(text).toContain('SV-ABCD-2345');

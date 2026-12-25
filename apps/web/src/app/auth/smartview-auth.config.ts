@@ -2,10 +2,11 @@ export const SMARTVIEW_AUTH_API_URL =
     'https://iptv-ultra-api.shlokpatel303345.workers.dev';
 
 export const SMARTVIEW_DEVELOPER_CREDIT = 'Developed by RaviPatidar';
+export const SMARTVIEW_CONTACT_NAME = 'SHLOK07';
 export const SMARTVIEW_WHATSAPP_NUMBER = '+91 6353017537';
 export const SMARTVIEW_WHATSAPP_URL = 'https://wa.me/916353017537';
 export const SMARTVIEW_APPROVAL_SLA_MESSAGE =
-    'Your request will be reviewed within 24 hours. Please contact us on WhatsApp and share your activation code.';
+    'Your request will be reviewed within 24 hours. Please contact SHLOK07 on WhatsApp and share your activation code.';
 export const SMARTVIEW_DEFAULT_PAYEE_NAME = 'SmartView';
 export const SMARTVIEW_DEFAULT_INSTRUCTIONS = SMARTVIEW_APPROVAL_SLA_MESSAGE;
 

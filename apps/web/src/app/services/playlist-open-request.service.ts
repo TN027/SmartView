@@ -99,31 +99,10 @@ export class PlaylistOpenRequestService {
     }
 
     private async open(
-        request: ElectronBridgePlaylistOpenRequest
+        _request: ElectronBridgePlaylistOpenRequest
     ): Promise<void> {
-        if (!request?.filePath) {
-            return;
-        }
-
-        const result = await this.loadImportService()
-            .then((importService) =>
-                importService.importFromPath(request.filePath, request.fileName)
-            )
-            .catch((error) => {
-                logger.error(
-                    'Failed to open a playlist file:',
-                    redactSensitiveData(error)
-                );
-                return { ok: false, reason: 'read-error' } as const;
-            });
-
-        if (result.ok) {
-            return;
-        }
-
-        this.notifications.error('HOME.FILE_UPLOAD.OPEN_FAILED', {
-            filename: request.fileName || request.filePath,
-        });
+        // Mandatory owner-managed-only mode: OS file associations cannot import playlists.
+        return;
     }
 
     private getBridge(): PlaylistOpenRequestBridge | undefined {

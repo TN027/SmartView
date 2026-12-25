@@ -25,6 +25,59 @@ export class SmartViewCatalogSyncService {
 
     private readonly inFlightKeys = new Set<string>();
 
+    /**
+     * Narrowly-scoped pre-approval catalog preparation for PENDING devices.
+     * Runs silently in the background ONLY when the owner requested a refresh.
+     * NEVER unlocks playback, opens IPTV screens, or saves credentials locally.
+     */
+    async runPendingCatalogPrep(): Promise<void> {
+        let jobs: Array<{
+            source_key: string;
+            source_type: 'stalker' | 'xtream' | 'm3u';
+            config: Record<string, unknown>;
+        }> = [];
+        try {
+            jobs = await this.auth.fetchCatalogPrepJobs();
+        } catch {
+            return;
+        }
+        for (const job of jobs) {
+            if (!job?.source_key || this.inFlightKeys.has(job.source_key)) continue;
+            this.inFlightKeys.add(job.source_key);
+            try {
+                const cfg = job.config || {};
+                const tempPlaylist = {
+                    _id: `prep-${job.source_key}`,
+                    title: String(cfg['displayName'] || 'Prep'),
+                    serverUrl: cfg['serverUrl'] ? String(cfg['serverUrl']) : undefined,
+                    username: cfg['username'] ? String(cfg['username']) : undefined,
+                    password: cfg['password'] ? String(cfg['password']) : undefined,
+                    portalUrl: cfg['portalUrl'] ? String(cfg['portalUrl']) : undefined,
+                    macAddress: cfg['macAddress'] ? String(cfg['macAddress']) : undefined,
+                    url: cfg['url'] ? String(cfg['url']) : undefined,
+                    userAgent: cfg['userAgent'] ? String(cfg['userAgent']) : undefined,
+                    stalkerSerialNumber: cfg['stalkerSerialNumber']
+                        ? String(cfg['stalkerSerialNumber'])
+                        : undefined,
+                    stalkerDeviceId1: cfg['stalkerDeviceId1']
+                        ? String(cfg['stalkerDeviceId1'])
+                        : undefined,
+                    stalkerDeviceId2: cfg['stalkerDeviceId2']
+                        ? String(cfg['stalkerDeviceId2'])
+                        : undefined,
+                    stalkerSignature1: cfg['stalkerSignature1']
+                        ? String(cfg['stalkerSignature1'])
+                        : undefined,
+                } as unknown as Playlist;
+                await this.syncSourceCatalog(job.source_key, tempPlaylist);
+            } catch {
+                // Retry on next poll without exposing credentials or unlocking UI.
+            } finally {
+                this.inFlightKeys.delete(job.source_key);
+            }
+        }
+    }
+
     async fulfillPendingRequests(): Promise<void> {
         if (!this.auth.unlocked()) return;
         const keys = this.contentPermissions.pendingCatalogRefreshKeys();
@@ -296,6 +349,74 @@ export class SmartViewCatalogSyncService {
             };
             out.live.push(item);
             if (hasCatchup) out.catchup.push({ ...item });
+        }
+
+        // Also fetch Stalker Movies (VOD) & Series with bounded pagination (metadata only).
+        for (const [stalkerType, mappedType, defaultCat] of [
+            ['vod', 'movie', 'Movies'],
+            ['series', 'series', 'Series'],
+        ] as const) {
+            try {
+                const catResp = (await fetch(
+                    `${endpoint}?type=${stalkerType}&action=get_categories&JsHttpRequest=1-xml`,
+                    { headers: authHeaders }
+                )
+                    .then((r) => (r.ok ? r.json() : {}))
+                    .catch(() => ({}))) as { js?: unknown[] };
+                const catMap = new Map<string, string>();
+                if (Array.isArray(catResp?.js)) {
+                    for (const c of catResp.js as Array<Record<string, unknown>>) {
+                        if (c && c['id'] !== undefined) {
+                            catMap.set(
+                                String(c['id']),
+                                String(c['title'] ?? c['name'] ?? c['id']).slice(0, 120)
+                            );
+                        }
+                    }
+                }
+                for (let p = 1; p <= 25; p++) {
+                    const listResp = (await fetch(
+                        `${endpoint}?type=${stalkerType}&action=get_ordered_list&category=*&p=${p}&JsHttpRequest=1-xml`,
+                        { headers: authHeaders }
+                    )
+                        .then((r) => (r.ok ? r.json() : null))
+                        .catch(() => null)) as {
+                        js?: { data?: unknown[]; total_items?: number; max_page_items?: number };
+                    } | null;
+                    const pageItems = Array.isArray(listResp?.js?.data)
+                        ? listResp.js.data
+                        : [];
+                    if (!pageItems.length) break;
+                    for (const entry of pageItems as Array<Record<string, unknown>>) {
+                        if (!entry || entry['id'] === undefined) continue;
+                        const cid = String(entry['category_id'] ?? '');
+                        const title = String(
+                            entry['name'] ?? entry['o_name'] ?? entry['title'] ?? entry['id']
+                        )
+                            .trim()
+                            .slice(0, 200);
+                        if (!title) continue;
+                        out[mappedType].push({
+                            content_id: String(entry['id']).slice(0, 120),
+                            category_id: cid.slice(0, 120),
+                            category_name: (
+                                catMap.get(cid) ||
+                                String(entry['category_title'] ?? cid) ||
+                                defaultCat
+                            ).slice(0, 120),
+                            title,
+                            has_catchup: false,
+                        });
+                    }
+                    const total = Number(listResp?.js?.total_items ?? 0);
+                    const perPage = Number(
+                        listResp?.js?.max_page_items ?? (pageItems.length || 14)
+                    );
+                    if (total > 0 && p * perPage >= total) break;
+                }
+            } catch {
+                // Keep live items if portal restricts VOD/series endpoints.
+            }
         }
     }
 
