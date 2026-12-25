@@ -77,6 +77,11 @@ test('Rendered /admin HTML contains zero JS syntax errors and declares required 
         '$("btnLogout").addEventListener("click"',
         'openIptvConfigModal',
         'openContentPermissionsModal',
+        '/api/admin/device/catalog/load-direct',
+        '/api/admin/device/permissions/bulk-set',
+        'indeterminate',
+        'Load Channels',
+        'Unsaved changes',
         'openCustomerEditModal',
         'openDisplayModeModal',
         'openDeviceAuditModal',
@@ -87,6 +92,8 @@ test('Rendered /admin HTML contains zero JS syntax errors and declares required 
     ]) {
         assert.ok(combinedJs.includes(expected), `Missing required JS handler: ${expected}`);
     }
+    assert.ok(html.includes('Developed by RaviPatidar'));
+    assert.ok(!html.includes('Made by Ravi Patidar · TN027'));
 });
 
 test('Rendered /pay/:token mobile HTML contains zero JS syntax errors', async () => {
@@ -169,4 +176,108 @@ test('Owner login supports username with internal space and rejects wrong passwo
     assert.ok((okRes.headers.get('set-cookie') || '').includes('HttpOnly'));
     assert.ok((okRes.headers.get('set-cookie') || '').includes('SameSite=Strict'));
     assert.equal(sessions.length, 1);
+});
+
+test('Public /api/app/settings exposes WhatsApp approval and NEVER exposes legacy UPI', async () => {
+    const res = await worker.fetch(
+        new Request('https://sv.test/api/app/settings'),
+        {
+            MY_DB: {
+                prepare() {
+                    const stmt = {
+                        bind() { return stmt; },
+                        async first() {
+                            return {
+                                purchase_price: '499',
+                                currency: 'INR',
+                                upi_id: 'legacy-secret@oksbi',
+                                upi_payee_name: 'Legacy',
+                                qr_code_url: 'https://example.com/upi-qr.png',
+                                payment_instructions: 'Pay via UPI screenshot',
+                                allow_payment_proof: 1,
+                                support_contact: 'Made by Ravi Patidar',
+                            };
+                        },
+                        async all() { return { results: [] }; },
+                        async run() { return { meta: { changes: 0 } }; },
+                    };
+                    return stmt;
+                },
+                async batch() { return []; },
+            },
+        }
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.settings.whatsapp_number, '+91 6353017537');
+    assert.equal(body.settings.whatsapp_url, 'https://wa.me/916353017537');
+    assert.equal(body.settings.support_contact, 'Developed by RaviPatidar');
+    assert.equal(body.settings.allow_payment_proof, false);
+    assert.equal('upi_id' in body.settings, false);
+    assert.equal('upi_payee_name' in body.settings, false);
+    assert.equal('qr_code_url' in body.settings, false);
+    assert.equal(JSON.stringify(body).toLowerCase().includes('oksbi'), false);
+});
+
+test('Direct catalog loader blocks private/loopback SSRF URLs', async () => {
+    const kp = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+    const rawKey = new Uint8Array(await crypto.subtle.exportKey('raw', kp));
+    const keyB64 = btoa(String.fromCharCode(...rawKey));
+    const b64u = (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const deviceId = 'sv-ssrf-test-device-001';
+    const sourceKey = 'src_ssrf_01';
+    const iv = new Uint8Array(12).fill(3);
+    const ct = await crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(`${deviceId}:${sourceKey}`) },
+        kp,
+        new TextEncoder().encode(JSON.stringify({ displayName: 'Local', url: 'http://127.0.0.1:8080/playlist.m3u' }))
+    );
+
+    const sessTok = 'a'.repeat(64);
+    const env = {
+        IPTV_CONFIG_ENCRYPTION_KEY: keyB64,
+        MY_DB: {
+            prepare(sql) {
+                const stmt = {
+                    bind() { return stmt; },
+                    async first() {
+                        if (sql.includes('FROM admin_sessions')) {
+                            return { username: 'Owner', csrf_token: 'csrf123', expires_at: Math.floor(Date.now() / 1000) + 3600 };
+                        }
+                        if (sql.includes('FROM device_iptv_configs')) {
+                            return {
+                                source_type: 'm3u',
+                                display_name: 'Local',
+                                config_encrypted: b64u(new Uint8Array(ct)),
+                                config_iv: b64u(iv),
+                                key_version: 'v1',
+                            };
+                        }
+                        return null;
+                    },
+                    async all() { return { results: [] }; },
+                    async run() { return { meta: { changes: 1 } }; },
+                };
+                return stmt;
+            },
+            async batch() { return []; },
+        },
+    };
+    const res = await worker.fetch(
+        new Request('https://sv.test/api/admin/device/catalog/load-direct', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Origin: 'https://sv.test',
+                Cookie: `smartview_admin_sid=${sessTok}`,
+                'X-CSRF-Token': 'csrf123',
+            },
+            body: JSON.stringify({ device_id: deviceId, source_key: sourceKey }),
+        }),
+        env
+    );
+    assert.equal(res.status, 400);
+    const data = await res.json();
+    assert.equal(data.code, 'ssrf_blocked');
 });

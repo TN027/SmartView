@@ -1,7 +1,7 @@
 {
     "appId": "com.smartview.tv",
     "productName": "SmartView",
-    "copyright": "Copyright © 2026 TN027 · Made by Ravi Patidar",
+    "copyright": "Copyright © 2026 SmartView · Developed by RaviPatidar",
     "artifactName": "${name}-${version}-${os}-${arch}.${ext}",
     "fileAssociations": [
         {
@@ -66,9 +66,9 @@
         "name": "iptvnator",
         "productName": "SmartView",
         "desktopName": "smartview",
-        "description": "IPTV App by Ravi Patidar",
+        "description": "SmartView — Developed by RaviPatidar",
         "author": {
-            "name": "TN027"
+            "name": "RaviPatidar"
         },
         "main": "electron-backend/main.js"
     },

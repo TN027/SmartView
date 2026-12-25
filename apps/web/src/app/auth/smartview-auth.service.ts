@@ -1,6 +1,7 @@
 import { Injectable, OnDestroy, signal } from '@angular/core';
 import {
     SMARTVIEW_APP_VERSION,
+    SMARTVIEW_APPROVAL_SLA_MESSAGE,
     SMARTVIEW_AUTH_API_URL,
     SMARTVIEW_AUTH_DB_NAME,
     SMARTVIEW_AUTH_DB_VERSION,
@@ -10,9 +11,10 @@ import {
     SMARTVIEW_AUTH_REVERIFY_MS,
     SMARTVIEW_AUTH_STORE_NAME,
     SMARTVIEW_DEFAULT_INSTRUCTIONS,
-    SMARTVIEW_DEFAULT_PAYEE_NAME,
-    SMARTVIEW_DEFAULT_UPI_ID,
+    SMARTVIEW_DEVELOPER_CREDIT,
     SMARTVIEW_MAX_SCREENSHOT_DATA_URL_LEN,
+    SMARTVIEW_WHATSAPP_NUMBER,
+    SMARTVIEW_WHATSAPP_URL,
 } from './smartview-auth.config';
 
 export type SmartViewAuthStatus =
@@ -28,11 +30,11 @@ export type SmartViewAuthStatus =
     | 'ERROR';
 
 export interface SmartViewPublicSettings {
-    purchase_price: string;
-    currency: string;
-    upi_id: string;
-    upi_payee_name: string;
-    qr_code_url: string;
+    purchase_price?: string;
+    currency?: string;
+    whatsapp_number: string;
+    whatsapp_url: string;
+    approval_message: string;
     payment_instructions: string;
     allow_payment_proof: boolean;
     support_contact: string;
@@ -89,15 +91,27 @@ interface StoredIdentityRecord {
 const DEFAULT_SETTINGS: SmartViewPublicSettings = {
     purchase_price: '',
     currency: 'INR',
-    upi_id: SMARTVIEW_DEFAULT_UPI_ID,
-    upi_payee_name: SMARTVIEW_DEFAULT_PAYEE_NAME,
-    qr_code_url: '',
+    whatsapp_number: SMARTVIEW_WHATSAPP_NUMBER,
+    whatsapp_url: SMARTVIEW_WHATSAPP_URL,
+    approval_message: SMARTVIEW_APPROVAL_SLA_MESSAGE,
     payment_instructions: SMARTVIEW_DEFAULT_INSTRUCTIONS,
-    allow_payment_proof: true,
-    support_contact: 'Made by Ravi Patidar',
+    allow_payment_proof: false,
+    support_contact: SMARTVIEW_DEVELOPER_CREDIT,
     maintenance_mode: false,
     maintenance_message: '',
 };
+
+interface ExplicitDenialError extends Error {
+    explicitDenial: true;
+    httpStatus: number;
+}
+
+function makeExplicitDenial(message: string, httpStatus: number): ExplicitDenialError {
+    const err = new Error(message) as ExplicitDenialError;
+    err.explicitDenial = true;
+    err.httpStatus = httpStatus;
+    return err;
+}
 
 @Injectable({ providedIn: 'root' })
 export class SmartViewAuthService implements OnDestroy {
@@ -120,6 +134,7 @@ export class SmartViewAuthService implements OnDestroy {
     readonly mobileUploadUrl = signal('');
     readonly mobileQrDataUrl = signal('');
     readonly mobileQrLoading = signal(false);
+    readonly whatsappQrDataUrl = signal('');
     readonly offlineGraceActive = signal(false);
     readonly updateAvailable = signal(false);
     readonly versionBlocked = signal(false);
@@ -175,10 +190,36 @@ export class SmartViewAuthService implements OnDestroy {
 
         this.initializing.set(false);
         this.startPollTimer();
+        void this.ensureWhatsAppQr();
         await Promise.allSettled([
             this.fetchPublicSettings(),
             this.registerAndVerify(),
         ]);
+    }
+
+    async ensureWhatsAppQr(): Promise<void> {
+        if (this.whatsappQrDataUrl()) return;
+        try {
+            const qrcode = await import('qrcode');
+            const target = this.settings().whatsapp_url || SMARTVIEW_WHATSAPP_URL;
+            const qrDataUrl = await qrcode.toDataURL(target, {
+                width: 240,
+                margin: 2,
+                color: { dark: '#0b1020', light: '#ffffff' },
+            });
+            this.whatsappQrDataUrl.set(qrDataUrl);
+        } catch {
+            // Non-fatal: direct WhatsApp link & phone number remain visible.
+        }
+    }
+
+    getWhatsAppContactUrl(): string {
+        const base = this.settings().whatsapp_url || SMARTVIEW_WHATSAPP_URL;
+        const code = (this.activationCode() || '').trim();
+        const msg = code
+            ? `Hello SmartView, please approve my activation code: ${code}`
+            : 'Hello SmartView, please help me activate my device.';
+        return `${base}?text=${encodeURIComponent(msg)}`;
     }
 
     async refreshStatus(): Promise<void> {
@@ -850,6 +891,17 @@ export class SmartViewAuthService implements OnDestroy {
                     error?: string;
                 };
                 if (!chalRes.ok || !chalData.ok || !chalData.nonce) {
+                    if (
+                        chalRes.status === 404 ||
+                        chalRes.status === 403 ||
+                        chalRes.status === 401
+                    ) {
+                        throw makeExplicitDenial(
+                            chalData.error ||
+                                'Device is no longer authorized. Please submit your activation code for owner approval.',
+                            chalRes.status
+                        );
+                    }
                     throw new Error(chalData.error || 'Challenge failed.');
                 }
 
@@ -886,6 +938,17 @@ export class SmartViewAuthService implements OnDestroy {
                     !verData.payload_b64 ||
                     !verData.signature_b64
                 ) {
+                    if (
+                        verRes.status === 404 ||
+                        verRes.status === 403 ||
+                        verRes.status === 401
+                    ) {
+                        throw makeExplicitDenial(
+                            verData.error ||
+                                'Device authorization was revoked or deleted by the owner.',
+                            verRes.status
+                        );
+                    }
                     throw new Error(verData.error || 'Verification failed.');
                 }
 
@@ -934,9 +997,50 @@ export class SmartViewAuthService implements OnDestroy {
                     this.startPollTimer();
                 }
             } catch (err) {
+                const isExplicitDenial = Boolean(
+                    err &&
+                        typeof err === 'object' &&
+                        'explicitDenial' in err &&
+                        (err as ExplicitDenialError).explicitDenial === true
+                );
+                const denialStatus = isExplicitDenial
+                    ? (err as ExplicitDenialError).httpStatus
+                    : 0;
                 const isSignatureFailure =
                     err instanceof Error &&
                     /signature verification failed/i.test(err.message);
+
+                // Explicit backend denial (404 deleted device, 403 revoked/blocked, 401 rejected)
+                // MUST NEVER fall back to cached offline grace approval!
+                if (isExplicitDenial && this.identity) {
+                    this.identity.cachedGrant = null;
+                    if (denialStatus === 404) {
+                        this.identity.activationCode = '';
+                        this.activationCode.set('');
+                    }
+                    await this.saveIdentity(this.identity).catch(() => undefined);
+                    try {
+                        localStorage.removeItem('smartview_content_policy_v1');
+                        localStorage.removeItem('smartview_managed_iptv_meta_v1');
+                    } catch {
+                        // Ignore storage errors
+                    }
+                    this.offlineGraceActive.set(false);
+                    this.unlocked.set(false);
+                    this.status.set(
+                        denialStatus === 404 ? 'PENDING_PAYMENT' : 'REVOKED'
+                    );
+                    this.statusReason.set(
+                        err instanceof Error
+                            ? err.message
+                            : 'Device access requires fresh owner approval.'
+                    );
+                    this.stopReverifyTimer();
+                    this.startPollTimer();
+                    void this.ensureWhatsAppQr();
+                    return;
+                }
+
                 if (isBackground && this.unlocked() && !isSignatureFailure) {
                     const stillWithinGrace = await this.checkCachedGrantValid(
                         this.identity!

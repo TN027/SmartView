@@ -6,15 +6,16 @@ import {
 import { SMARTVIEW_AUTH_OFFLINE_GRACE_MS } from './smartview-auth.config';
 
 describe('SmartViewAuthService', () => {
-    it('starts locked with default SmartView UPI ID', () => {
+    it('starts locked with WhatsApp approval defaults and Developed by RaviPatidar', () => {
         TestBed.configureTestingModule({ providers: [SmartViewAuthService] });
         const service = TestBed.inject(SmartViewAuthService);
 
         expect(service.unlocked()).toBe(false);
         expect(service.status()).toBe('INITIALIZING');
-        expect(service.settings().upi_id).toBe('ravipatidar.patel-1@oksbi');
-        expect(service.settings().upi_payee_name).toBe('SmartView');
-        expect(service.settings().allow_payment_proof).toBe(true);
+        expect(service.settings().whatsapp_number).toBe('+91 6353017537');
+        expect(service.settings().whatsapp_url).toBe('https://wa.me/916353017537');
+        expect(service.settings().support_contact).toBe('Developed by RaviPatidar');
+        expect(service.settings().allow_payment_proof).toBe(false);
     });
 
     it('rejects unsupported screenshot MIME types', async () => {
@@ -111,5 +112,44 @@ describe('SmartViewAuthService', () => {
             cachedGrant: { payloadB64: 'p', signatureB64: 's', payload: {} },
         });
         expect(valid).toBe(false);
+    });
+
+    it('clears cached grant and locks immediately on explicit 404 deleted-device backend denial', async () => {
+        TestBed.configureTestingModule({ providers: [SmartViewAuthService] });
+        const service = TestBed.inject(SmartViewAuthService);
+        const origFetch = globalThis.fetch;
+        globalThis.fetch = jest.fn().mockResolvedValue({
+            ok: false,
+            status: 404,
+            json: async () => ({ ok: false, error: 'Device is not registered yet.' }),
+        } as unknown as Response);
+
+        const internal = service as unknown as {
+            identity: Record<string, unknown>;
+            saveIdentity: () => Promise<void>;
+            ensureServerPublicKey: () => Promise<void>;
+            verifyOnline: (isBackground: boolean) => Promise<void>;
+        };
+        const identity = {
+            deviceId: 'sv-deleted-device-0001',
+            activationCode: 'SV-OLD-1234',
+            serverPublicJwk: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' },
+            cachedGrant: { payloadB64: 'p', signatureB64: 's', payload: {} },
+        };
+        internal.identity = identity;
+        jest.spyOn(internal, 'saveIdentity').mockResolvedValue(undefined);
+        jest.spyOn(internal, 'ensureServerPublicKey').mockResolvedValue(undefined);
+        service.unlocked.set(true);
+
+        try {
+            await internal.verifyOnline(true);
+            expect(service.unlocked()).toBe(false);
+            expect(identity.cachedGrant).toBeNull();
+            expect(identity.activationCode).toBe('');
+            expect(service.status()).toBe('PENDING_PAYMENT');
+        } finally {
+            globalThis.fetch = origFetch;
+            service.ngOnDestroy();
+        }
     });
 });

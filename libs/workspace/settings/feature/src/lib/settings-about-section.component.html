@@ -34,7 +34,7 @@
                         }
                     </div>
                     <small class="settings-hero__note">
-                        IPTV App · Made by Ravi Patidar
+                        Developed by RaviPatidar
                     </small>
                     <code
                         class="settings-hero__version"
@@ -418,30 +418,40 @@
             tabindex="-1"
         >
             <div class="support-card__copy">
-                <h2 class="support-card__title">Support SmartView</h2>
-                <p>Donate via UPI</p>
+                <h2 class="support-card__title">SmartView Support</h2>
+                <p>Contact the owner on WhatsApp for activation &amp; support</p>
                 <div class="support-upi-row">
-                    <span class="support-upi-label">UPI ID:</span>
+                    <span class="support-upi-label">WhatsApp:</span>
                     <code
                         class="support-upi-id"
-                        data-test-id="support-upi-id"
-                        >{{ upiId }}</code
+                        data-test-id="support-whatsapp-number"
+                        >{{ whatsappNumber }}</code
                     >
                 </div>
             </div>
             <div class="support-card__actions">
-                <button
+                <a
                     mat-flat-button
-                    type="button"
                     class="settings-primary-button"
-                    [cdkCopyToClipboard]="upiId"
-                    (cdkCopyToClipboardCopied)="onUpiCopied($event)"
-                    data-test-id="copy-upi-id"
+                    [href]="whatsappUrl"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-test-id="support-whatsapp-link"
+                >
+                    <mat-icon>chat</mat-icon>
+                    WhatsApp
+                </a>
+                <button
+                    mat-stroked-button
+                    type="button"
+                    [cdkCopyToClipboard]="whatsappNumber"
+                    (cdkCopyToClipboardCopied)="onWhatsappCopied($event)"
+                    data-test-id="copy-whatsapp-number"
                 >
                     <mat-icon>{{
-                        upiCopied() ? 'check' : 'content_copy'
+                        whatsappCopied() ? 'check' : 'content_copy'
                     }}</mat-icon>
-                    {{ upiCopied() ? 'Copied UPI ID' : 'Copy UPI ID' }}
+                    {{ whatsappCopied() ? 'Copied' : 'Copy Number' }}
                 </button>
             </div>
         </div>
@@ -460,8 +470,7 @@
                 </summary>
                 <div class="licenses-disclosure__body">
                     <p>
-                        <strong>SmartView</strong> — IPTV App by Ravi Patidar ·
-                        Publisher: TN027
+                        <strong>SmartView</strong> — Developed by RaviPatidar
                     </p>
                     <p>
                         Based on open-source IPTVnator (MIT License) © 4gray

@@ -56,9 +56,10 @@ interface SettingsUpdateStatusChip {
 })
 export class SettingsAboutSectionComponent {
     protected readonly appIcons = APP_ICONS;
-    protected readonly upiId = 'ravipatidar.patel-1@oksbi';
-    protected readonly upiCopied = signal(false);
-    private upiCopyTimer?: ReturnType<typeof setTimeout>;
+    protected readonly whatsappNumber = '+91 6353017537';
+    protected readonly whatsappUrl = 'https://wa.me/916353017537';
+    protected readonly whatsappCopied = signal(false);
+    private whatsappCopyTimer?: ReturnType<typeof setTimeout>;
     private readonly destroyRef = inject(DestroyRef);
     readonly isDesktop = input(false);
     readonly version = input<string | undefined>();
@@ -88,15 +89,18 @@ export class SettingsAboutSectionComponent {
         // this OnPush section's events.
         markSectionForCheckOnFormEvents(this.form);
         this.destroyRef.onDestroy(() => {
-            if (this.upiCopyTimer) clearTimeout(this.upiCopyTimer);
+            if (this.whatsappCopyTimer) clearTimeout(this.whatsappCopyTimer);
         });
     }
 
-    onUpiCopied(copied: boolean): void {
+    onWhatsappCopied(copied: boolean): void {
         if (!copied) return;
-        this.upiCopied.set(true);
-        if (this.upiCopyTimer) clearTimeout(this.upiCopyTimer);
-        this.upiCopyTimer = setTimeout(() => this.upiCopied.set(false), 2000);
+        this.whatsappCopied.set(true);
+        if (this.whatsappCopyTimer) clearTimeout(this.whatsappCopyTimer);
+        this.whatsappCopyTimer = setTimeout(
+            () => this.whatsappCopied.set(false),
+            2000
+        );
     }
 
     readonly updateChannelOptions = input<UpdateChannelOption[]>([]);

@@ -578,7 +578,6 @@ test('Tizen config.xml declares required Samsung TV privileges and SmartView bra
     assert.ok(xml.includes('http://tizen.org/privilege/tv.inputdevice'));
     assert.ok(xml.includes('http://tizen.org/privilege/internet'));
     assert.ok(xml.includes('<name>SmartView</name>'));
-    assert.ok(xml.includes('Ravi Patidar'));
-    assert.ok(xml.includes('TN027'));
+    assert.ok(xml.includes('Developed by RaviPatidar'));
     assert.ok(xml.includes('hwkey-event="enable"'));
 });

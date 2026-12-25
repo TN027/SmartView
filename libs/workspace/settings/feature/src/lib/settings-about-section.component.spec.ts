@@ -502,8 +502,8 @@ describe('SettingsAboutSectionComponent update channel', () => {
     });
 });
 
-describe('SettingsAboutSectionComponent SmartView branding and UPI support', () => {
-    it('shows SmartView, Made by Ravi Patidar, UPI support, and Open Source Licenses without upstream links', async () => {
+describe('SettingsAboutSectionComponent SmartView branding and WhatsApp support', () => {
+    it('shows SmartView, Developed by RaviPatidar, WhatsApp support, and Open Source Licenses without UPI or upstream promo links', async () => {
         await TestBed.configureTestingModule({
             imports: [SettingsAboutSectionComponent, TranslateModule.forRoot()],
         }).compileComponents();
@@ -514,14 +514,17 @@ describe('SettingsAboutSectionComponent SmartView branding and UPI support', () 
 
         const root = fixture.nativeElement as HTMLElement;
         expect(root.textContent).toContain('SmartView');
-        expect(root.textContent).toContain('IPTV App');
-        expect(root.textContent).toContain('Made by Ravi Patidar');
-        expect(root.textContent).toContain('Support SmartView');
-        expect(root.textContent).toContain('Donate via UPI');
+        expect(root.textContent).toContain('Developed by RaviPatidar');
+        expect(root.textContent).toContain('SmartView Support');
+        expect(root.textContent).toContain('+91 6353017537');
+        expect(root.textContent?.toLowerCase()).not.toContain('oksbi');
+        expect(root.textContent?.toLowerCase()).not.toContain('donate via upi');
         expect(
-            root.querySelector('[data-test-id="support-upi-id"]')?.textContent
-        ).toContain('ravipatidar.patel-1@oksbi');
-        expect(root.querySelector('[data-test-id="copy-upi-id"]')).toBeTruthy();
+            root.querySelector('[data-test-id="support-whatsapp-number"]')?.textContent
+        ).toContain('+91 6353017537');
+        expect(
+            root.querySelector('[data-test-id="support-whatsapp-link"]')
+        ).toBeTruthy();
         expect(root.textContent).toContain('Open Source Licenses');
         expect(root.textContent).toContain('MIT License');
 
@@ -531,6 +534,8 @@ describe('SettingsAboutSectionComponent SmartView branding and UPI support', () 
             'link-telegram',
             'support-sponsors',
             'support-kofi',
+            'support-upi-id',
+            'copy-upi-id',
         ]) {
             expect(root.querySelector(`[data-test-id="${removed}"]`)).toBeNull();
         }

@@ -2,88 +2,194 @@
 // STRICT PRESERVATION: Zero rules match when displayMode is 'original'
 // (the root attribute is omitted in Original / Default mode).
 // Preserves the exact SmartView sidebar, menus, colors, fonts, icons,
-// content cards, and player chrome — never introduces a portrait layout or
-// bottom navigation bar.
+// content cards, and player chrome — never enlarges TV or Windows layouts.
 
 :root[data-resolved-display-mode='phone-landscape'] {
-    --cover-grid-min-width: 118px;
-    --cover-rail-width: 132px;
-    --cover-gap: 10px;
-    --sv-dm-font-scale: 0.9;
-    --sv-dm-touch-min: 40px;
+    --cover-grid-min-width: 148px;
+    --cover-rail-width: 158px;
+    --cover-gap: 12px;
+    --sv-dm-font-scale: 1.08;
+    --sv-dm-touch-min: 44px;
 
     body {
-        font-size: 90%;
+        font-size: 16px;
+        line-height: 1.45;
         padding-left: env(safe-area-inset-left, 0px);
         padding-right: env(safe-area-inset-right, 0px);
         padding-top: env(safe-area-inset-top, 0px);
         padding-bottom: env(safe-area-inset-bottom, 0px);
+        overflow-x: hidden;
     }
 
     .app-viewport {
         min-width: 0;
-        overflow-x: auto;
+        overflow-x: hidden;
         overflow-y: auto;
     }
 
     button,
     [role='button'],
-    .mat-mdc-button-base {
+    .mat-mdc-button-base,
+    .mat-mdc-icon-button {
         min-height: var(--sv-dm-touch-min);
+        min-width: var(--sv-dm-touch-min);
+        font-size: 15px;
+    }
+
+    .mat-icon {
+        font-size: 24px;
+        width: 24px;
+        height: 24px;
+        line-height: 24px;
+    }
+
+    input,
+    select,
+    textarea,
+    .mat-mdc-input-element {
+        font-size: 16px;
+        min-height: 44px;
+    }
+
+    .channel-item,
+    .channel-row,
+    .mat-mdc-list-item,
+    [role='listitem'],
+    .category-item {
+        min-height: 48px;
+        font-size: 15px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+    }
+
+    .sidebar,
+    nav,
+    .mat-drawer {
+        font-size: 15px;
+    }
+
+    .search-input,
+    input[type='search'] {
+        min-height: 46px;
+        font-size: 16px;
+        padding: 10px 14px;
+    }
+
+    .player-controls button,
+    .vjs-control-bar button {
+        min-width: 44px;
+        min-height: 44px;
     }
 
     .cdk-overlay-pane .mat-mdc-dialog-container {
-        max-width: min(92vw, 720px);
-        max-height: 90vh;
+        max-width: min(94vw, 760px);
+        max-height: 92vh;
+        font-size: 15px;
     }
 
     .settings-content {
-        padding-left: max(12px, env(safe-area-inset-left, 0px));
-        padding-right: max(12px, env(safe-area-inset-right, 0px));
+        padding-left: max(14px, env(safe-area-inset-left, 0px));
+        padding-right: max(14px, env(safe-area-inset-right, 0px));
+        font-size: 15px;
     }
 
     .settings-card .setting-item {
-        gap: 10px;
-        padding-top: 10px;
-        padding-bottom: 10px;
+        gap: 12px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        min-height: 52px;
     }
 
     .theme-switcher {
         flex-wrap: wrap;
-        gap: 6px;
+        gap: 8px;
     }
 }
 
 :root[data-resolved-display-mode='tablet-landscape'] {
-    --cover-grid-min-width: 140px;
-    --cover-rail-width: 158px;
+    --cover-grid-min-width: 156px;
+    --cover-rail-width: 170px;
     --cover-gap: 14px;
-    --sv-dm-touch-min: 42px;
+    --sv-dm-touch-min: 44px;
 
     body {
+        font-size: 15.5px;
+        line-height: 1.45;
         padding-left: env(safe-area-inset-left, 0px);
         padding-right: env(safe-area-inset-right, 0px);
         padding-top: env(safe-area-inset-top, 0px);
         padding-bottom: env(safe-area-inset-bottom, 0px);
+        overflow-x: hidden;
     }
 
     .app-viewport {
         min-width: 0;
+        overflow-x: hidden;
     }
 
     button,
     [role='button'],
-    .mat-mdc-button-base {
+    .mat-mdc-button-base,
+    .mat-mdc-icon-button {
         min-height: var(--sv-dm-touch-min);
+        min-width: var(--sv-dm-touch-min);
+        font-size: 14.5px;
+    }
+
+    .mat-icon {
+        font-size: 22px;
+        width: 22px;
+        height: 22px;
+        line-height: 22px;
+    }
+
+    input,
+    select,
+    textarea,
+    .mat-mdc-input-element {
+        font-size: 15px;
+        min-height: 44px;
+    }
+
+    .channel-item,
+    .channel-row,
+    .mat-mdc-list-item,
+    [role='listitem'],
+    .category-item {
+        min-height: 46px;
+        font-size: 15px;
+        padding-top: 7px;
+        padding-bottom: 7px;
+    }
+
+    .search-input,
+    input[type='search'] {
+        min-height: 44px;
+        font-size: 15px;
+        padding: 9px 14px;
+    }
+
+    .player-controls button,
+    .vjs-control-bar button {
+        min-width: 44px;
+        min-height: 44px;
     }
 
     .cdk-overlay-pane .mat-mdc-dialog-container {
-        max-width: min(90vw, 860px);
+        max-width: min(92vw, 880px);
         max-height: 90vh;
+        font-size: 15px;
+    }
+
+    .settings-card .setting-item {
+        gap: 12px;
+        padding-top: 12px;
+        padding-bottom: 12px;
     }
 
     .theme-switcher {
         flex-wrap: wrap;
+        gap: 8px;
     }
 }
 

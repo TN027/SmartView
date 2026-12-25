@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * SmartView — Cloudflare Worker Authorization API & SmartView Admin Panel
- * Made by Ravi Patidar · Publisher: TN027
+ * Developed by RaviPatidar
  * ============================================================================
  * Target Worker Name : iptv-ultra-api
  * Target D1 Database : iptv-ultra-db
@@ -43,11 +43,12 @@ const MOBILE_TOKEN_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const LICENSE_OFFLINE_GRACE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 const LICENSE_REFRESH_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
 const ACTIVATION_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const DEFAULT_UPI_ID = "ravipatidar.patel-1@oksbi";
 const DEFAULT_PAYEE_NAME = "SmartView";
-const DEFAULT_SUPPORT = "Made by Ravi Patidar";
+const DEFAULT_SUPPORT = "Developed by RaviPatidar";
+const DEFAULT_WHATSAPP_NUMBER = "+91 6353017537";
+const DEFAULT_WHATSAPP_URL = "https://wa.me/916353017537";
 const DEFAULT_INSTRUCTIONS =
-  "Submit an activation request. Payment details and payment proof are optional.";
+  "Your request will be reviewed within 24 hours. Please contact us on WhatsApp (+91 6353017537) and share your activation code.";
 const MAX_SCREENSHOT_BYTES = 700 * 1024; // 700 KB binary
 const ALLOWED_SCREENSHOT_MIMES = new Set([
   "image/jpeg",
@@ -230,6 +231,9 @@ export default {
         if (method === "POST" && path === "/api/admin/device/permissions/save") {
           return await handleAdminSavePermissions(request, env, session);
         }
+        if (method === "POST" && path === "/api/admin/device/permissions/bulk-set") {
+          return await handleAdminBulkSetPermissions(request, env, session);
+        }
         if (method === "POST" && path === "/api/admin/device/permissions/copy") {
           return await handleAdminCopyPermissions(request, env, session);
         }
@@ -238,6 +242,9 @@ export default {
         }
         if (method === "POST" && path === "/api/admin/device/catalog/refresh") {
           return await handleAdminRefreshCatalog(request, env, session);
+        }
+        if (method === "POST" && path === "/api/admin/device/catalog/load-direct") {
+          return await handleAdminLoadCatalogDirect(request, env, session);
         }
         if (method === "POST" && path === "/api/admin/device/customer-edit") {
           return await handleAdminDeviceCustomerEdit(request, env, session);
@@ -335,7 +342,7 @@ async function handleHealth(env) {
       service: "smartview-api",
       app: "SmartView",
       publisher: "TN027",
-      developer: "Ravi Patidar",
+      developer: "RaviPatidar",
       database: dbConnected ? "connected" : "error",
       schema_ready: schemaReady,
       smartview_migration_ready: screenshotTableReady,
@@ -351,20 +358,37 @@ async function handleHealth(env) {
   );
 }
 
+function sanitizePublicSupportText(raw) {
+  const s = cleanStr(raw, 200);
+  if (!s || /made by ravi patidar/i.test(s) || /oksbi/i.test(s)) {
+    return DEFAULT_SUPPORT;
+  }
+  return s;
+}
+
+function sanitizePublicInstructions(raw) {
+  const s = cleanStr(raw, 1200);
+  if (!s || /upi|oksbi|payment proof|payment screenshot/i.test(s)) {
+    return DEFAULT_INSTRUCTIONS;
+  }
+  return s;
+}
+
 async function handlePublicSettings(env) {
   const row = await loadAppSettings(env);
+  // Customer-facing settings NEVER expose legacy UPI IDs, payee names, or UPI QR codes.
   return jsonResponse(
     {
       ok: true,
       settings: {
-        purchase_price: row.purchase_price || "",
+        purchase_price: "",
         currency: row.currency || "INR",
-        upi_id: row.upi_id || DEFAULT_UPI_ID,
-        upi_payee_name: row.upi_payee_name || DEFAULT_PAYEE_NAME,
-        qr_code_url: row.qr_code_url || "",
-        payment_instructions: row.payment_instructions || DEFAULT_INSTRUCTIONS,
-        allow_payment_proof: row.allow_payment_proof !== 0,
-        support_contact: row.support_contact || DEFAULT_SUPPORT,
+        whatsapp_number: DEFAULT_WHATSAPP_NUMBER,
+        whatsapp_url: DEFAULT_WHATSAPP_URL,
+        approval_message: DEFAULT_INSTRUCTIONS,
+        payment_instructions: sanitizePublicInstructions(row.payment_instructions),
+        allow_payment_proof: false,
+        support_contact: sanitizePublicSupportText(row.support_contact),
         min_supported_version: row.min_supported_version || "1.0.0",
         latest_app_version: row.latest_app_version || "1.0.0",
         update_message: row.update_message || "",
@@ -411,11 +435,11 @@ async function loadAppSettings(env) {
   return row || {
     purchase_price: "",
     currency: "INR",
-    upi_id: DEFAULT_UPI_ID,
+    upi_id: "",
     upi_payee_name: DEFAULT_PAYEE_NAME,
     qr_code_url: "",
     payment_instructions: DEFAULT_INSTRUCTIONS,
-    allow_payment_proof: 1,
+    allow_payment_proof: 0,
     support_contact: DEFAULT_SUPPORT,
     min_supported_version: "1.0.0",
     latest_app_version: "1.0.0",
@@ -912,13 +936,13 @@ async function handleMobileInfo(url, env) {
       status: row.status,
       device_label: row.device_model || row.platform || "SmartView Device",
       expires_at: row.expires_at,
-      purchase_price: row.custom_price || settings.purchase_price || "",
+      purchase_price: "",
       currency: settings.currency || "INR",
-      upi_id: settings.upi_id || DEFAULT_UPI_ID,
-      upi_payee_name: settings.upi_payee_name || DEFAULT_PAYEE_NAME,
-      qr_code_url: settings.qr_code_url || "",
-      payment_instructions: settings.payment_instructions || DEFAULT_INSTRUCTIONS,
-      allow_payment_proof: settings.allow_payment_proof !== 0
+      whatsapp_number: DEFAULT_WHATSAPP_NUMBER,
+      whatsapp_url: DEFAULT_WHATSAPP_URL,
+      approval_message: DEFAULT_INSTRUCTIONS,
+      payment_instructions: sanitizePublicInstructions(settings.payment_instructions),
+      allow_payment_proof: false
     },
     200,
     true
@@ -3162,12 +3186,164 @@ async function handleAdminCopyPermissions(request, env, session) {
   return jsonResponse({ ok: true, copied: sourceRules.length, permission_revision: state.permission_revision });
 }
 
+async function handleAdminBulkSetPermissions(request, env, session) {
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+  const deviceId = cleanStr(body.device_id, 128);
+  const sourceKey = sanitizeSourceKey(body.source_key);
+  const contentType = cleanStr(body.content_type, 16).toLowerCase();
+  const action = cleanStr(body.action, 24).toLowerCase();
+  const q = cleanStr(body.q || "", 120).toLowerCase();
+  const category = cleanStr(body.category || "", 120);
+  const requestedMode = cleanStr(body.mode || "", 24).toUpperCase();
+
+  if (!isValidDeviceId(deviceId) || !sourceKey || !VALID_CONTENT_TYPES.has(contentType)) {
+    return jsonResponse({ ok: false, error: "Valid device_id, source_key, and content_type are required." }, 400);
+  }
+  if (!["check_all", "uncheck_all", "check_category", "uncheck_category"].includes(action)) {
+    return jsonResponse({ ok: false, error: "Invalid bulk action." }, 400);
+  }
+  if ((action === "check_category" || action === "uncheck_category") && !category) {
+    return jsonResponse({ ok: false, error: "Category is required for category bulk action." }, 400);
+  }
+
+  const existing = await env.MY_DB.prepare(
+    "SELECT mode, selected_ids_json, selected_categories_json FROM device_content_permissions WHERE device_id = ? AND source_key = ? AND content_type = ?"
+  ).bind(deviceId, sourceKey, contentType).first();
+
+  let mode = VALID_PERMISSION_MODES.has(requestedMode)
+    ? requestedMode
+    : (existing && VALID_PERMISSION_MODES.has(existing.mode) ? existing.mode : "ALLOW_SELECTED");
+  let selectedIds = new Set();
+  let selectedCats = new Set();
+  try {
+    const parsedIds = JSON.parse(existing?.selected_ids_json || "[]");
+    if (Array.isArray(parsedIds)) parsedIds.forEach((id) => selectedIds.add(String(id)));
+  } catch (_) {}
+  try {
+    const parsedCats = JSON.parse(existing?.selected_categories_json || "[]");
+    if (Array.isArray(parsedCats)) parsedCats.forEach((c) => selectedCats.add(String(c)));
+  } catch (_) {}
+
+  // Build full-catalog filter scope (NOT limited to current pagination page!).
+  let whereSql = "WHERE device_id = ? AND source_key = ? AND content_type = ?";
+  const binds = [deviceId, sourceKey, contentType];
+  if (category) {
+    whereSql += " AND (category_id = ? OR LOWER(category_name) = LOWER(?))";
+    binds.push(category, category);
+  }
+  if (q && (action === "check_all" || action === "uncheck_all")) {
+    const like = `%${q}%`;
+    whereSql += " AND (LOWER(title) LIKE ? OR LOWER(category_name) LIKE ?)";
+    binds.push(like, like);
+  }
+
+  const isFiltered = Boolean(category || q);
+  let totalAffected = 0;
+
+  if (!isFiltered && action === "check_all") {
+    mode = "ALLOW_ALL";
+    selectedIds.clear();
+    selectedCats.clear();
+    const row = await env.MY_DB.prepare(`SELECT COUNT(*) AS cnt FROM device_catalog_items ${whereSql}`).bind(...binds).first();
+    totalAffected = Number(row?.cnt || 0);
+  } else if (!isFiltered && action === "uncheck_all") {
+    mode = "DISABLE_ALL";
+    selectedIds.clear();
+    selectedCats.clear();
+    const row = await env.MY_DB.prepare(`SELECT COUNT(*) AS cnt FROM device_catalog_items ${whereSql}`).bind(...binds).first();
+    totalAffected = Number(row?.cnt || 0);
+  } else {
+    // Switching out of ALLOW_ALL / DISABLE_ALL requires explicit item tracking.
+    if (mode === "ALLOW_ALL" || mode === "DISABLE_ALL") {
+      mode = "ALLOW_SELECTED";
+      selectedIds.clear();
+      selectedCats.clear();
+    }
+    const matchingRows = (
+      await env.MY_DB.prepare(
+        `SELECT content_id, category_id FROM device_catalog_items ${whereSql} LIMIT ${MAX_PERMISSION_IDS}`
+      ).bind(...binds).all()
+    ).results || [];
+    totalAffected = matchingRows.length;
+
+    const wantChecked = action === "check_all" || action === "check_category";
+    // In ALLOW_SELECTED: checked === in selected set.
+    // In BLOCK_SELECTED: checked === NOT in selected set (selected set stores blocked items).
+    const addToSet = mode === "BLOCK_SELECTED" ? !wantChecked : wantChecked;
+
+    if (action === "check_category" || action === "uncheck_category") {
+      const catId = (matchingRows[0] && matchingRows[0].category_id) || category;
+      if (addToSet) {
+        selectedCats.add(catId);
+        matchingRows.forEach((r) => selectedIds.add(String(r.content_id)));
+      } else {
+        selectedCats.delete(catId);
+        selectedCats.delete(category);
+        matchingRows.forEach((r) => selectedIds.delete(String(r.content_id)));
+      }
+    } else {
+      matchingRows.forEach((r) => {
+        const cid = String(r.content_id);
+        if (addToSet) selectedIds.add(cid);
+        else selectedIds.delete(cid);
+      });
+      if (!addToSet && category) {
+        selectedCats.delete(category);
+      }
+    }
+  }
+
+  const finalIds = Array.from(selectedIds).slice(0, MAX_PERMISSION_IDS);
+  const finalCats = Array.from(selectedCats).slice(0, MAX_PERMISSION_CATEGORIES);
+  const nowIso = new Date().toISOString();
+
+  await env.MY_DB.prepare(
+    `INSERT INTO device_content_permissions (
+       device_id, source_key, content_type, mode, selected_ids_json, selected_categories_json,
+       policy_revision, sync_status, updated_by, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, 1, 'PENDING', ?, ?)
+     ON CONFLICT(device_id, source_key, content_type) DO UPDATE SET
+       mode = excluded.mode,
+       selected_ids_json = excluded.selected_ids_json,
+       selected_categories_json = excluded.selected_categories_json,
+       policy_revision = device_content_permissions.policy_revision + 1,
+       sync_status = 'PENDING',
+       updated_by = excluded.updated_by,
+       updated_at = excluded.updated_at`
+  ).bind(
+    deviceId, sourceKey, contentType, mode,
+    JSON.stringify(finalIds), JSON.stringify(finalCats),
+    session.username, nowIso
+  ).run();
+
+  const state = await bumpDevicePermissionRevision(env, deviceId);
+  await writeAuditLog(
+    env,
+    session.username,
+    "CONTENT_PERMISSION_BULK_UPDATED",
+    deviceId,
+    "",
+    `Source=${sourceKey} Type=${contentType} Action=${action} Mode=${mode} Affected=${totalAffected} PermRev=${state.permission_revision}`,
+    getClientIp(request)
+  );
+  return jsonResponse({
+    ok: true,
+    mode,
+    selected_ids: finalIds,
+    selected_categories: finalCats,
+    total_affected: totalAffected,
+    permission_revision: state.permission_revision
+  });
+}
+
 async function handleAdminGetCatalog(url, env) {
   const deviceId = cleanStr(url.searchParams.get("device_id"), 128);
   const sourceKey = sanitizeSourceKey(url.searchParams.get("source_key"));
   const contentType = cleanStr(url.searchParams.get("type") || "live", 16).toLowerCase();
   const q = cleanStr(url.searchParams.get("q") || "", 120).toLowerCase();
   const category = cleanStr(url.searchParams.get("category") || "", 120);
+  const filter = cleanStr(url.searchParams.get("filter") || "all", 16).toLowerCase();
   const page = Math.max(parseInt(url.searchParams.get("page") || "1", 10) || 1, 1);
   const pageSize = Math.min(Math.max(parseInt(url.searchParams.get("page_size") || "100", 10) || 100, 10), 200);
   const offset = (page - 1) * pageSize;
@@ -3188,18 +3364,63 @@ async function handleAdminGetCatalog(url, env) {
     binds.push(like, like);
   }
 
-  const totalRow = await env.MY_DB.prepare(
-    `SELECT COUNT(*) AS cnt FROM device_catalog_items ${whereSql}`
-  ).bind(...binds).first();
-  const items = (
-    await env.MY_DB.prepare(
-      `SELECT content_id, category_id, category_name, title, has_catchup
-       FROM device_catalog_items ${whereSql}
-       ORDER BY category_name ASC, title ASC
-       LIMIT ? OFFSET ?`
-    ).bind(...binds, pageSize, offset).all()
-  ).results || [];
-  const categories = (
+  // Load saved rule for accurate enabled/disabled counts & filtering.
+  const permRow = await env.MY_DB.prepare(
+    "SELECT mode, selected_ids_json, selected_categories_json FROM device_content_permissions WHERE device_id = ? AND source_key = ? AND content_type = ?"
+  ).bind(deviceId, sourceKey, contentType).first();
+  const mode = (permRow && permRow.mode) || "ALLOW_ALL";
+  const selectedIds = new Set();
+  const selectedCats = new Set();
+  try {
+    const arr = JSON.parse(permRow?.selected_ids_json || "[]");
+    if (Array.isArray(arr)) arr.forEach((x) => selectedIds.add(String(x)));
+  } catch (_) {}
+  try {
+    const arr = JSON.parse(permRow?.selected_categories_json || "[]");
+    if (Array.isArray(arr)) arr.forEach((x) => selectedCats.add(String(x)));
+  } catch (_) {}
+
+  const isItemEnabled = (it) => {
+    const inSel = selectedIds.has(String(it.content_id)) || (it.category_id && selectedCats.has(String(it.category_id)));
+    if (mode === "ALLOW_ALL") return true;
+    if (mode === "DISABLE_ALL") return false;
+    if (mode === "ALLOW_SELECTED") return Boolean(inSel);
+    if (mode === "BLOCK_SELECTED") return !inSel;
+    return true;
+  };
+
+  let total = 0;
+  let items = [];
+  if (filter === "enabled" || filter === "disabled") {
+    const wantEnabled = filter === "enabled";
+    const allFiltered = (
+      await env.MY_DB.prepare(
+        `SELECT content_id, category_id, category_name, title, has_catchup
+         FROM device_catalog_items ${whereSql}
+         ORDER BY category_name ASC, title ASC
+         LIMIT ${MAX_PERMISSION_IDS}`
+      ).bind(...binds).all()
+    ).results || [];
+    const matched = allFiltered.filter((it) => isItemEnabled(it) === wantEnabled);
+    total = matched.length;
+    items = matched.slice(offset, offset + pageSize);
+  } else {
+    const totalRow = await env.MY_DB.prepare(
+      `SELECT COUNT(*) AS cnt FROM device_catalog_items ${whereSql}`
+    ).bind(...binds).first();
+    total = Number(totalRow?.cnt || 0);
+    items = (
+      await env.MY_DB.prepare(
+        `SELECT content_id, category_id, category_name, title, has_catchup
+         FROM device_catalog_items ${whereSql}
+         ORDER BY category_name ASC, title ASC
+         LIMIT ? OFFSET ?`
+      ).bind(...binds, pageSize, offset).all()
+    ).results || [];
+  }
+
+  // Compute per-category item counts + enabled counts for true tri-state checkboxes.
+  const catCountRows = (
     await env.MY_DB.prepare(
       `SELECT category_id, category_name, COUNT(*) AS item_count
        FROM device_catalog_items
@@ -3210,13 +3431,552 @@ async function handleAdminGetCatalog(url, env) {
     ).bind(deviceId, sourceKey, contentType).all()
   ).results || [];
 
+  const catEnabledMap = new Map();
+  let totalEnabledCount = 0;
+  let totalCatalogCount = 0;
+  if (mode === "ALLOW_ALL") {
+    for (const c of catCountRows) {
+      const cnt = Number(c.item_count || 0);
+      catEnabledMap.set(c.category_id || c.category_name, cnt);
+      totalEnabledCount += cnt;
+      totalCatalogCount += cnt;
+    }
+  } else if (mode === "DISABLE_ALL") {
+    for (const c of catCountRows) {
+      const cnt = Number(c.item_count || 0);
+      catEnabledMap.set(c.category_id || c.category_name, 0);
+      totalCatalogCount += cnt;
+    }
+  } else {
+    const allMetaRows = (
+      await env.MY_DB.prepare(
+        `SELECT content_id, category_id, category_name
+         FROM device_catalog_items
+         WHERE device_id = ? AND source_key = ? AND content_type = ?
+         LIMIT ${MAX_PERMISSION_IDS}`
+      ).bind(deviceId, sourceKey, contentType).all()
+    ).results || [];
+    for (const r of allMetaRows) {
+      const key = r.category_id || r.category_name;
+      totalCatalogCount += 1;
+      if (isItemEnabled(r)) {
+        totalEnabledCount += 1;
+        catEnabledMap.set(key, (catEnabledMap.get(key) || 0) + 1);
+      }
+    }
+  }
+
+  const categories = catCountRows.map((c) => {
+    const key = c.category_id || c.category_name;
+    const itemCount = Number(c.item_count || 0);
+    const enabledCount = catEnabledMap.get(key) || 0;
+    return {
+      category_id: c.category_id,
+      category_name: c.category_name,
+      item_count: itemCount,
+      enabled_count: enabledCount
+    };
+  });
+
+  const syncState = await env.MY_DB.prepare(
+    "SELECT * FROM device_catalog_sync_state WHERE device_id = ? AND source_key = ?"
+  ).bind(deviceId, sourceKey).first();
+
+  let lastCatalogError = "";
+  if (syncState && syncState.sync_status === "ERROR") {
+    const errRow = await env.MY_DB.prepare(
+      `SELECT details FROM audit_logs
+       WHERE target_device_id = ? AND action = 'CATALOG_LOAD_ERROR' AND details LIKE ?
+       ORDER BY id DESC LIMIT 1`
+    ).bind(deviceId, `Source=${sourceKey}%`).first();
+    if (errRow && errRow.details) {
+      lastCatalogError = String(errRow.details).replace(/^Source=[^\s]+\s+/, "");
+    }
+  }
+
   return jsonResponse({
     ok: true,
     page,
     page_size: pageSize,
-    total: Number(totalRow?.cnt || 0),
+    total,
+    total_catalog: totalCatalogCount,
+    total_enabled: totalEnabledCount,
+    total_disabled: Math.max(0, totalCatalogCount - totalEnabledCount),
     items,
-    categories
+    categories,
+    mode,
+    sync_state: syncState ? { ...syncState, sync_error: lastCatalogError } : null
+  });
+}
+
+// ============================================================================
+// Direct Provider Catalog Loader (Strict SSRF Guard + Metadata-Only Storage)
+// ============================================================================
+
+function isPublicProviderUrl(raw) {
+  if (!raw || typeof raw !== "string") return false;
+  let u;
+  try {
+    u = new URL(raw.trim());
+  } catch (_) {
+    return false;
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+  if (u.username || u.password) return false;
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (!host) return false;
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host === "metadata.google.internal" ||
+    host === "::1" ||
+    host === "::" ||
+    host === "0.0.0.0"
+  ) {
+    return false;
+  }
+  // Reject IPv6 private/link-local/loopback literals.
+  if (host.includes(":")) {
+    if (/^(fc|fd|fe80|::1|::ffff:127\.|::ffff:10\.|::ffff:192\.168\.|::ffff:169\.254\.)/i.test(host)) {
+      return false;
+    }
+    return true;
+  }
+  // Reject hex/octal/integer obfuscated IPv4 literals.
+  if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host)) return false;
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4) {
+    const a = Number(ipv4[1]), b = Number(ipv4[2]), c = Number(ipv4[3]), d = Number(ipv4[4]);
+    if (a > 255 || b > 255 || c > 255 || d > 255) return false;
+    if (a === 0 || a === 10 || a === 127) return false;
+    if (a === 169 && b === 254) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false;
+    if (a >= 224) return false;
+  }
+  return true;
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: ctrl.signal, redirect: "follow" });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchJsonSafely(url, headers = {}) {
+  const res = await fetchWithTimeout(url, { headers });
+  if (!res.ok) {
+    const err = new Error(`Provider returned HTTP ${res.status}.`);
+    err.status = res.status;
+    throw err;
+  }
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch (_) {
+    throw new Error("Provider returned a non-JSON response (possible firewall, token error, or incompatible endpoint).");
+  }
+}
+
+function buildProviderHeaders(cfg, extra = {}) {
+  const h = { Accept: "application/json, text/plain, */*", ...extra };
+  if (cfg.userAgent) h["User-Agent"] = cfg.userAgent;
+  else h["User-Agent"] = "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG200 stbapp ver: 2 rev: 250 Safari/533.3";
+  if (cfg.referrer) h["Referer"] = cfg.referrer;
+  if (cfg.origin) h["Origin"] = cfg.origin;
+  return h;
+}
+
+function parseM3uMetadata(text, maxItems = 15000) {
+  const lines = text.split(/\r?\n/);
+  const items = [];
+  const seen = new Set();
+  for (let i = 0; i < lines.length && items.length < maxItems; i++) {
+    const line = lines[i].trim();
+    if (!line.startsWith("#EXTINF:")) continue;
+    const commaIdx = line.lastIndexOf(",");
+    const attrs = commaIdx >= 0 ? line.slice(0, commaIdx) : line;
+    const rawTitle = commaIdx >= 0 ? line.slice(commaIdx + 1).trim() : "";
+    const tvgId = (/tvg-id="([^"]*)"/i.exec(attrs)?.[1] || "").trim();
+    const tvgName = (/tvg-name="([^"]*)"/i.exec(attrs)?.[1] || "").trim();
+    const groupTitle = (/group-title="([^"]*)"/i.exec(attrs)?.[1] || "Uncategorized").trim();
+    const catchupAttr = (/catchup="([^"]*)"/i.exec(attrs)?.[1] || "").trim();
+    const catchupDays = Number(/catchup-days="(\d+)"/i.exec(attrs)?.[1] || 0);
+    const title = cleanStr(rawTitle || tvgName || tvgId, 200);
+    if (!title) continue;
+    const baseId = tvgId || `${groupTitle}:${title}`;
+    const contentId = cleanStr(baseId.replace(/[^a-zA-Z0-9_.:-]/g, "_"), 120) || `m3u_${items.length + 1}`;
+    const uniqueId = seen.has(contentId) ? `${contentId}_${items.length + 1}`.slice(0, 120) : contentId;
+    seen.add(uniqueId);
+    const categoryId = cleanStr(groupTitle.toLowerCase().replace(/[^a-z0-9]+/g, "_"), 100) || "uncategorized";
+    items.push({
+      content_type: "live",
+      content_id: uniqueId,
+      category_id: categoryId,
+      category_name: cleanStr(groupTitle, 120) || "Uncategorized",
+      title,
+      has_catchup: Boolean(catchupAttr || catchupDays > 0)
+    });
+  }
+  return items;
+}
+
+async function fetchXtreamCatalogDirect(cfg) {
+  const base = cfg.serverUrl.replace(/\/+$/, "");
+  if (!isPublicProviderUrl(base)) {
+    const err = new Error("Blocked non-public provider URL.");
+    err.code = "ssrf_blocked";
+    throw err;
+  }
+  const authQs = `username=${encodeURIComponent(cfg.username)}&password=${encodeURIComponent(cfg.password)}`;
+  const headers = buildProviderHeaders(cfg);
+  const apiBase = `${base}/player_api.php?${authQs}`;
+
+  const [liveCats, liveStreams, vodCats, vodStreams, seriesCats, seriesList] = await Promise.all([
+    fetchJsonSafely(`${apiBase}&action=get_live_categories`, headers).catch(() => []),
+    fetchJsonSafely(`${apiBase}&action=get_live_streams`, headers),
+    fetchJsonSafely(`${apiBase}&action=get_vod_categories`, headers).catch(() => []),
+    fetchJsonSafely(`${apiBase}&action=get_vod_streams`, headers).catch(() => []),
+    fetchJsonSafely(`${apiBase}&action=get_series_categories`, headers).catch(() => []),
+    fetchJsonSafely(`${apiBase}&action=get_series`, headers).catch(() => [])
+  ]);
+
+  const toCatMap = (arr) => {
+    const m = new Map();
+    if (Array.isArray(arr)) {
+      arr.forEach((c) => {
+        if (c && c.category_id !== undefined) {
+          m.set(String(c.category_id), cleanStr(String(c.category_name || c.category_id), 120));
+        }
+      });
+    }
+    return m;
+  };
+  const liveMap = toCatMap(liveCats);
+  const vodMap = toCatMap(vodCats);
+  const serMap = toCatMap(seriesCats);
+
+  const items = [];
+  if (Array.isArray(liveStreams)) {
+    for (const s of liveStreams.slice(0, 15000)) {
+      if (!s || s.stream_id === undefined) continue;
+      const cid = String(s.category_id || "");
+      const hasCatchup = Number(s.tv_archive || 0) === 1;
+      const item = {
+        content_type: "live",
+        content_id: cleanStr(String(s.stream_id), 120),
+        category_id: cleanStr(cid, 120),
+        category_name: liveMap.get(cid) || cid || "Live TV",
+        title: cleanStr(String(s.name || s.stream_id), 200),
+        has_catchup: hasCatchup
+      };
+      items.push(item);
+      if (hasCatchup) {
+        items.push({ ...item, content_type: "catchup" });
+      }
+    }
+  }
+  if (Array.isArray(vodStreams)) {
+    for (const s of vodStreams.slice(0, 10000)) {
+      if (!s || s.stream_id === undefined) continue;
+      const cid = String(s.category_id || "");
+      items.push({
+        content_type: "movie",
+        content_id: cleanStr(String(s.stream_id), 120),
+        category_id: cleanStr(cid, 120),
+        category_name: vodMap.get(cid) || cid || "Movies",
+        title: cleanStr(String(s.name || s.stream_id), 200),
+        has_catchup: false
+      });
+    }
+  }
+  if (Array.isArray(seriesList)) {
+    for (const s of seriesList.slice(0, 10000)) {
+      if (!s || s.series_id === undefined) continue;
+      const cid = String(s.category_id || "");
+      items.push({
+        content_type: "series",
+        content_id: cleanStr(String(s.series_id), 120),
+        category_id: cleanStr(cid, 120),
+        category_name: serMap.get(cid) || cid || "Series",
+        title: cleanStr(String(s.name || s.series_id), 200),
+        has_catchup: false
+      });
+    }
+  }
+  return items;
+}
+
+function stalkerApiCandidates(portalUrl) {
+  const clean = portalUrl.trim().replace(/\/+$/, "");
+  if (/\.php(\?|$)/i.test(clean)) return [clean];
+  return [
+    `${clean}/portal.php`,
+    `${clean}/server/load.php`,
+    `${clean}/stalker_portal/server/load.php`
+  ];
+}
+
+async function fetchStalkerCatalogDirect(cfg) {
+  if (!isPublicProviderUrl(cfg.portalUrl)) {
+    const err = new Error("Blocked non-public Stalker portal URL.");
+    err.code = "ssrf_blocked";
+    throw err;
+  }
+  const mac = String(cfg.macAddress || "").trim();
+  const baseHeaders = buildProviderHeaders(cfg, {
+    Cookie: `mac=${encodeURIComponent(mac)}; stb_lang=en; timezone=GMT`,
+    "X-User-Agent": "Model: MAG250; Link: WiFi"
+  });
+  if (cfg.stalkerSerialNumber) baseHeaders["SN"] = cfg.stalkerSerialNumber;
+
+  let endpoint = "";
+  let token = "";
+  let lastErr = new Error("Could not connect to Stalker portal.");
+
+  for (const cand of stalkerApiCandidates(cfg.portalUrl)) {
+    try {
+      const hs = await fetchJsonSafely(
+        `${cand}?type=stb&action=handshake&token=&JsHttpRequest=1-xml`,
+        baseHeaders
+      );
+      const t = hs?.js?.token;
+      if (t) {
+        endpoint = cand;
+        token = String(t);
+        break;
+      }
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  if (!endpoint || !token) {
+    const err = new Error(lastErr.message || "Stalker handshake failed.");
+    err.code = lastErr.status === 401 || lastErr.status === 403 ? "auth_failed" : "provider_error";
+    throw err;
+  }
+
+  const authHeaders = { ...baseHeaders, Authorization: `Bearer ${token}` };
+  // Best-effort profile bind (required by some Ministra/Stalker servers).
+  const profileParams = new URLSearchParams({
+    type: "stb",
+    action: "get_profile",
+    hd: "1",
+    ver: "ImageDescription: 0.2.18-r14-pub-250; ImageDate: Fri Jan 15 15:20:44 EET 2016; PORTAL version: 5.5.0; API Version: JS API version: 328;",
+    num_banks: "2",
+    sn: cfg.stalkerSerialNumber || "",
+    stb_type: "MAG250",
+    image_version: "218",
+    device_id: cfg.stalkerDeviceId1 || "",
+    device_id2: cfg.stalkerDeviceId2 || "",
+    signature: cfg.stalkerSignature1 || "",
+    auth_second_step: "1",
+    hw_version: "1.7-BD-00",
+    not_valid_token: "0",
+    JsHttpRequest: "1-xml"
+  });
+  await fetchWithTimeout(`${endpoint}?${profileParams.toString()}`, { headers: authHeaders }, 10000).catch(() => null);
+
+  const [genresResp, channelsResp] = await Promise.all([
+    fetchJsonSafely(`${endpoint}?type=itv&action=get_genres&JsHttpRequest=1-xml`, authHeaders).catch(() => ({})),
+    fetchJsonSafely(`${endpoint}?type=itv&action=get_all_channels&JsHttpRequest=1-xml`, authHeaders)
+  ]);
+
+  const genreMap = new Map();
+  const genres = Array.isArray(genresResp?.js) ? genresResp.js : [];
+  for (const g of genres) {
+    if (g && g.id !== undefined) {
+      genreMap.set(String(g.id), cleanStr(String(g.title || g.name || g.id), 120));
+    }
+  }
+
+  const rawList = Array.isArray(channelsResp?.js?.data)
+    ? channelsResp.js.data
+    : (Array.isArray(channelsResp?.js) ? channelsResp.js : []);
+
+  const items = [];
+  for (const ch of rawList.slice(0, 15000)) {
+    if (!ch || ch.id === undefined) continue;
+    const catId = String(ch.tv_genre_id || ch.genre_id || "");
+    const title = cleanStr(String(ch.name || ch.title || ch.id), 200);
+    if (!title) continue;
+    const hasCatchup = Number(ch.enable_tv_archive || ch.tv_archive || 0) === 1;
+    // Metadata ONLY: NEVER store cmd, stream URLs, tokens, or MAC.
+    const item = {
+      content_type: "live",
+      content_id: cleanStr(String(ch.id), 120),
+      category_id: cleanStr(catId, 120),
+      category_name: genreMap.get(catId) || cleanStr(String(ch.genre_title || catId || "Live TV"), 120),
+      title,
+      has_catchup: hasCatchup
+    };
+    items.push(item);
+    if (hasCatchup) items.push({ ...item, content_type: "catchup" });
+  }
+  return items;
+}
+
+async function handleAdminLoadCatalogDirect(request, env, session) {
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+  const deviceId = cleanStr(body.device_id, 128);
+  const sourceKey = sanitizeSourceKey(body.source_key);
+  if (!isValidDeviceId(deviceId) || !sourceKey) {
+    return jsonResponse({ ok: false, error: "Valid device_id and source_key are required." }, 400);
+  }
+  if (!env.IPTV_CONFIG_ENCRYPTION_KEY) {
+    return jsonResponse({ ok: false, error: "IPTV encryption key is not configured." }, 503);
+  }
+
+  const row = await env.MY_DB.prepare(
+    `SELECT source_type, display_name, config_encrypted, config_iv, key_version
+     FROM device_iptv_configs
+     WHERE device_id = ? AND source_key = ?`
+  ).bind(deviceId, sourceKey).first();
+  if (!row) {
+    return jsonResponse({ ok: false, error: "Assigned IPTV source not found." }, 404);
+  }
+
+  let cfg;
+  try {
+    cfg = await decryptIptvConfig(env, deviceId, sourceKey, row.config_encrypted, row.config_iv, row.key_version);
+  } catch (_) {
+    return jsonResponse({ ok: false, error: "Could not decrypt assigned IPTV configuration." }, 500);
+  }
+
+  const nowIso = new Date().toISOString();
+  let items = [];
+  try {
+    if (row.source_type === "xtream") {
+      items = await fetchXtreamCatalogDirect(cfg);
+    } else if (row.source_type === "m3u") {
+      if (!isPublicProviderUrl(cfg.url)) {
+        const err = new Error("Blocked non-public M3U URL.");
+        err.code = "ssrf_blocked";
+        throw err;
+      }
+      const res = await fetchWithTimeout(cfg.url, { headers: buildProviderHeaders(cfg) }, 15000);
+      if (!res.ok) {
+        const err = new Error(`M3U server returned HTTP ${res.status}.`);
+        err.status = res.status;
+        throw err;
+      }
+      const text = await res.text();
+      if (text.length > 12 * 1024 * 1024) {
+        throw new Error("M3U playlist is too large for direct Worker load. Use device-assisted refresh instead.");
+      }
+      items = parseM3uMetadata(text);
+    } else if (row.source_type === "stalker") {
+      items = await fetchStalkerCatalogDirect(cfg);
+    } else {
+      throw new Error("Unsupported IPTV source type.");
+    }
+  } catch (err) {
+    const safeMsg = cleanStr(err?.message || "Provider connection failed.", 240);
+    const code = err?.code || (err?.status === 401 || err?.status === 403 ? "auth_failed" : "provider_error");
+    await env.MY_DB.prepare(
+      `INSERT INTO device_catalog_sync_state (
+         device_id, source_key, catalog_revision, sync_status, updated_at
+       ) VALUES (?, ?, 1, 'ERROR', ?)
+       ON CONFLICT(device_id, source_key) DO UPDATE SET
+         sync_status = 'ERROR',
+         updated_at = excluded.updated_at`
+    ).bind(deviceId, sourceKey, nowIso).run();
+    await writeAuditLog(env, session.username, "CATALOG_LOAD_ERROR", deviceId, "", `Source=${sourceKey} ${safeMsg}`, getClientIp(request));
+    return jsonResponse(
+      {
+        ok: false,
+        code,
+        error: safeMsg,
+        device_assisted_recommended: code !== "ssrf_blocked"
+      },
+      code === "ssrf_blocked" ? 400 : 502
+    );
+  }
+
+  if (!items.length) {
+    const emptyMsg = "Provider returned an empty catalog (check credentials, provider IP restrictions, or use device-assisted refresh).";
+    await env.MY_DB.prepare(
+      `INSERT INTO device_catalog_sync_state (
+         device_id, source_key, catalog_revision, sync_status, updated_at
+       ) VALUES (?, ?, 1, 'ERROR', ?)
+       ON CONFLICT(device_id, source_key) DO UPDATE SET
+         sync_status = 'ERROR',
+         updated_at = excluded.updated_at`
+    ).bind(deviceId, sourceKey, nowIso).run();
+    await writeAuditLog(env, session.username, "CATALOG_LOAD_ERROR", deviceId, "", `Source=${sourceKey} ${emptyMsg}`, getClientIp(request));
+    return jsonResponse({ ok: false, code: "empty_catalog", error: emptyMsg, device_assisted_recommended: true }, 502);
+  }
+
+  // Replace existing catalog items in safe batches (metadata only — zero URLs/passwords).
+  const byType = { live: 0, movie: 0, series: 0, catchup: 0 };
+  const touchedTypes = new Set(items.map((it) => it.content_type));
+  const deleteStmts = Array.from(touchedTypes).map((ct) =>
+    env.MY_DB.prepare(
+      "DELETE FROM device_catalog_items WHERE device_id = ? AND source_key = ? AND content_type = ?"
+    ).bind(deviceId, sourceKey, ct)
+  );
+  if (deleteStmts.length) await env.MY_DB.batch(deleteStmts);
+
+  const BATCH = 100;
+  for (let i = 0; i < items.length; i += BATCH) {
+    const slice = items.slice(i, i + BATCH);
+    const stmts = slice.map((it) => {
+      if (it.content_type in byType) byType[it.content_type] += 1;
+      return env.MY_DB.prepare(
+        `INSERT INTO device_catalog_items (
+           device_id, source_key, content_type, content_id, category_id, category_name, title, has_catchup, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(device_id, source_key, content_type, content_id) DO UPDATE SET
+           category_id = excluded.category_id,
+           category_name = excluded.category_name,
+           title = excluded.title,
+           has_catchup = excluded.has_catchup,
+           updated_at = excluded.updated_at`
+      ).bind(deviceId, sourceKey, it.content_type, it.content_id, it.category_id, it.category_name, it.title, it.has_catchup ? 1 : 0, nowIso);
+    });
+    await env.MY_DB.batch(stmts);
+  }
+
+  await env.MY_DB.prepare(
+    `INSERT INTO device_catalog_sync_state (
+       device_id, source_key, catalog_revision, live_count, movie_count, series_count, catchup_count,
+       refresh_requested_at, last_catalog_refresh_at, sync_status, updated_at
+     ) VALUES (?, ?, 1, ?, ?, ?, ?, NULL, ?, 'SYNCED', ?)
+     ON CONFLICT(device_id, source_key) DO UPDATE SET
+       catalog_revision = device_catalog_sync_state.catalog_revision + 1,
+       live_count = excluded.live_count,
+       movie_count = excluded.movie_count,
+       series_count = excluded.series_count,
+       catchup_count = excluded.catchup_count,
+       refresh_requested_at = NULL,
+       last_catalog_refresh_at = excluded.last_catalog_refresh_at,
+       sync_status = 'SYNCED',
+       updated_at = excluded.updated_at`
+  ).bind(deviceId, sourceKey, byType.live, byType.movie, byType.series, byType.catchup, nowIso, nowIso).run();
+
+  await writeAuditLog(
+    env,
+    session.username,
+    "CATALOG_LOADED_DIRECT",
+    deviceId,
+    "",
+    `Source=${sourceKey} Type=${row.source_type} Live=${byType.live} Movie=${byType.movie} Series=${byType.series} Catchup=${byType.catchup}`,
+    getClientIp(request)
+  );
+
+  return jsonResponse({
+    ok: true,
+    counts: byType,
+    total: items.length,
+    last_catalog_refresh_at: nowIso
   });
 }
 
@@ -3664,7 +4424,7 @@ function renderMobileUploadHtml(token) {
     <div class="logo">SV</div>
     <div>
       <h1>SmartView</h1>
-      <div class="muted">Made by Ravi Patidar · Mobile Activation Upload</div>
+      <div class="muted">Developed by RaviPatidar · Owner Approval Required</div>
     </div>
   </div>
 
@@ -3675,15 +4435,13 @@ function renderMobileUploadHtml(token) {
     <div class="info">
       <div class="muted">Device Code</div>
       <div id="devCode" class="code"></div>
-      <div id="priceLine" class="muted" style="margin-top:6px;"></div>
-      <div id="instrLine" class="muted" style="margin-top:6px;"></div>
-      <img id="qrImg" class="qr hidden" alt="Payment QR" />
-      <div class="upi-row">
+      <div id="instrLine" class="muted" style="margin-top:8px;">Your request will be reviewed within 24 hours. Please contact us on WhatsApp and share your activation code.</div>
+      <div class="upi-row" style="margin-top:10px;">
         <div>
-          <div class="muted">UPI ID</div>
-          <div id="upiVal" style="font-family: ui-monospace, monospace; font-size: 13px;"></div>
+          <div class="muted">WhatsApp Owner Support</div>
+          <div id="waVal" style="font-family: ui-monospace, monospace; font-size: 14px; font-weight:700;">+91 6353017537</div>
         </div>
-        <button id="btnCopyUpi" type="button">Copy UPI</button>
+        <a id="btnOpenWa" href="https://wa.me/916353017537" target="_blank" rel="noopener noreferrer" style="background:#16a34a;color:#fff;padding:9px 14px;border-radius:9px;text-decoration:none;font-weight:700;font-size:13px;">Contact on WhatsApp</a>
       </div>
     </div>
 
@@ -3696,14 +4454,12 @@ function renderMobileUploadHtml(token) {
     <label for="fEmail">Email (Optional)</label>
     <input id="fEmail" type="email" maxlength="160" />
 
-    <div id="proofWrap">
-      <label for="fRef">Payment Transaction ID / UTR (Optional)</label>
-      <input id="fRef" maxlength="80" />
-      <label for="fFile">Payment Screenshot — JPG / PNG / WEBP (Optional)</label>
-      <input id="fFile" type="file" accept="image/jpeg,image/png,image/webp" />
+    <div id="proofWrap" class="hidden">
+      <input id="fRef" type="hidden" value="" />
+      <input id="fFile" type="file" class="hidden" accept="image/jpeg,image/png,image/webp" />
       <div id="previewWrap" class="hidden">
         <img id="ssPreview" class="preview" alt="Screenshot preview" />
-        <button id="btnRemoveSs" type="button" style="margin-top:6px;">Remove Screenshot</button>
+        <button id="btnRemoveSs" type="button" style="margin-top:6px;">Remove</button>
       </div>
     </div>
 
@@ -3721,7 +4477,6 @@ function renderMobileUploadHtml(token) {
   const $ = (id) => document.getElementById(id);
   let ssBase64 = "";
   let ssMime = "";
-  let upiText = "";
 
   function setMsg(text, ok) {
     const el = $("statusMsg");
@@ -3772,34 +4527,17 @@ function renderMobileUploadHtml(token) {
       $("loading").classList.add("hidden");
       $("content").classList.remove("hidden");
       $("devCode").textContent = data.activation_code;
-      $("priceLine").textContent = data.purchase_price
-        ? ("Amount: " + (data.currency || "INR") + " " + data.purchase_price)
-        : "Owner-managed activation (free activation supported)";
-      $("instrLine").textContent = data.payment_instructions || "";
-      upiText = data.upi_id || "";
-      $("upiVal").textContent = upiText || "—";
-      if (data.qr_code_url) {
-        $("qrImg").src = data.qr_code_url;
-        $("qrImg").classList.remove("hidden");
-      }
-      if (data.allow_payment_proof === false) {
-        $("proofWrap").classList.add("hidden");
-      }
+      $("instrLine").textContent = data.approval_message || "Your request will be reviewed within 24 hours. Please contact us on WhatsApp and share your activation code.";
+      const waNum = data.whatsapp_number || "+91 6353017537";
+      const waUrl = data.whatsapp_url || "https://wa.me/916353017537";
+      $("waVal").textContent = waNum;
+      $("btnOpenWa").href = waUrl + "?text=" + encodeURIComponent("Hello SmartView, please approve my activation code: " + data.activation_code);
     } catch (e) {
       $("loading").classList.add("hidden");
       $("fatalErr").textContent = e.message;
       $("fatalErr").classList.remove("hidden");
     }
   }
-
-  $("btnCopyUpi").addEventListener("click", async () => {
-    if (!upiText) return;
-    try {
-      await navigator.clipboard.writeText(upiText);
-      $("btnCopyUpi").textContent = "Copied!";
-      setTimeout(() => { $("btnCopyUpi").textContent = "Copy UPI"; }, 1800);
-    } catch (_) {}
-  });
 
   $("fFile").addEventListener("change", async (e) => {
     const file = e.target.files && e.target.files[0];
@@ -3928,7 +4666,7 @@ function renderAdminHtml() {
     <div class="logo">SV</div>
     <div>
       <h1>SmartView Admin</h1>
-      <div class="muted">Made by Ravi Patidar · TN027</div>
+      <div class="muted">Developed by RaviPatidar</div>
     </div>
   </div>
   <div class="row" style="flex:0; min-width:auto; align-items:center;">
@@ -4018,11 +4756,16 @@ function renderAdminHtml() {
 
     <!-- Tab: Settings -->
     <div id="tabSettings" class="card hidden">
-      <h2 style="margin-top:0;">SmartView Payment &amp; App Settings</h2>
+      <h2 style="margin-top:0;">SmartView Approval &amp; App Settings</h2>
+      <div class="kpi" style="margin-bottom:14px;">
+        <div class="lbl">Customer Approval Channel (WhatsApp Only)</div>
+        <div style="margin-top:4px;font-size:14px;">WhatsApp: <strong class="mono">+91 6353017537</strong> · <span class="muted">https://wa.me/916353017537</span> · Review target: 24 hours.</div>
+        <div class="muted" style="margin-top:4px;">Legacy UPI details are no longer exposed to customers or public API responses. Historical payment records remain archived under Payments &amp; Proofs.</div>
+      </div>
       <div class="row">
-        <div><label>Default Price</label><input id="setPrice" placeholder="e.g. 499 (or blank)" /></div>
+        <div><label>Default Price (Owner Internal)</label><input id="setPrice" placeholder="e.g. 499 (or blank)" /></div>
         <div><label>Currency</label><input id="setCurrency" placeholder="INR" /></div>
-        <div><label>UPI ID</label><input id="setUpi" placeholder="ravipatidar.patel-1@oksbi" /></div>
+        <div><label>Legacy UPI ID (Archived / Private)</label><input id="setUpi" placeholder="Not shown to customers" /></div>
         <div><label>Payee Name</label><input id="setPayee" placeholder="SmartView" /></div>
       </div>
       <div class="row">
@@ -4047,7 +4790,7 @@ function renderAdminHtml() {
       <label>Payment Instructions</label>
       <textarea id="setInstructions" rows="3"></textarea>
       <div class="row">
-        <div><label>Support Contact</label><input id="setSupport" placeholder="Made by Ravi Patidar" /></div>
+        <div><label>Developer / Support Label</label><input id="setSupport" placeholder="Developed by RaviPatidar" /></div>
         <div><label>Min Supported Version</label><input id="setMinVer" placeholder="1.0.0" /></div>
         <div><label>Latest Version</label><input id="setLatestVer" placeholder="1.0.0" /></div>
       </div>
@@ -4598,12 +5341,18 @@ function renderAdminHtml() {
 
   function openContentPermissionsModal(d) {
     openModal("Manage Channels & Content: " + d.activation_code, async (box) => {
-      box.style.maxWidth = "860px";
+      box.style.maxWidth = "980px";
+      let pollTimer = null;
+      const stopPoll = () => { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } };
       const statusEl = mk("div", "Loading permissions and real provider catalog...", "muted");
+      const unsavedBadge = mk("span", "Unsaved changes", "pill SUSPENDED hidden");
+      const syncBanner = mk("div", "", "muted"); syncBanner.style.margin = "6px 0";
       const wrap = mk("div", "");
       const closeBtn = mk("button", "Close"); closeBtn.style.marginTop = "12px";
-      closeBtn.addEventListener("click", () => { box.style.maxWidth = ""; closeModal(); });
-      box.appendChild(statusEl); box.appendChild(wrap); box.appendChild(closeBtn);
+      closeBtn.addEventListener("click", () => { stopPoll(); box.style.maxWidth = ""; closeModal(); });
+      const headRow = mk("div", ""); headRow.style.display = "flex"; headRow.style.alignItems = "center"; headRow.style.gap = "8px"; headRow.style.flexWrap = "wrap";
+      headRow.appendChild(statusEl); headRow.appendChild(unsavedBadge);
+      box.appendChild(headRow); box.appendChild(syncBanner); box.appendChild(wrap); box.appendChild(closeBtn);
 
       let permData;
       try {
@@ -4621,14 +5370,37 @@ function renderAdminHtml() {
       let mode = "ALLOW_ALL";
       let selectedIds = new Set();
       let selectedCats = new Set();
+      let dirty = false;
+      let lastItems = [];
+      let lastCategories = [];
+      let totalFiltered = 0;
+      let totalCatalog = 0;
+      let totalEnabledServer = 0;
+      let totalDisabledServer = 0;
+      let lastSyncState = null;
+
+      function setDirty(flag) {
+        dirty = flag;
+        unsavedBadge.classList.toggle("hidden", !flag);
+      }
 
       function loadLocalRule() {
         const r = (permData.rules || []).find((x) => x.source_key === activeSource && x.content_type === activeType);
         mode = r ? r.mode : "ALLOW_ALL";
         selectedIds = new Set((r && r.selected_ids) || []);
         selectedCats = new Set((r && r.selected_categories) || []);
+        setDirty(false);
       }
       loadLocalRule();
+
+      function isCheckedByRule(it) {
+        const inSel = selectedIds.has(it.content_id) || (it.category_id && selectedCats.has(it.category_id));
+        if (mode === "ALLOW_ALL") return true;
+        if (mode === "DISABLE_ALL") return false;
+        if (mode === "ALLOW_SELECTED") return Boolean(inSel);
+        if (mode === "BLOCK_SELECTED") return !inSel;
+        return true;
+      }
 
       const topRow = mk("div", "", "row");
       const selSource = document.createElement("select");
@@ -4640,72 +5412,170 @@ function renderAdminHtml() {
       const selMode = document.createElement("select");
       [
         ["ALLOW_ALL", "Allow All Content"],
-        ["ALLOW_SELECTED", "Allow Selected Content Only"],
+        ["ALLOW_SELECTED", "Allow Selected Only (New Stay Blocked)"],
         ["BLOCK_SELECTED", "Block Selected Content"],
         ["DISABLE_ALL", "Disable All Content"]
       ].forEach(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; selMode.appendChild(o); });
       selMode.value = mode;
-      topRow.appendChild(selSource); topRow.appendChild(selType); topRow.appendChild(selMode);
+      const btnLoadDirect = mk("button", "Load Channels", "primary"); btnLoadDirect.style.flex = "0";
+      const btnRefreshCat = mk("button", "Refresh via Device"); btnRefreshCat.style.flex = "0";
+      topRow.appendChild(selSource); topRow.appendChild(selType); topRow.appendChild(selMode); topRow.appendChild(btnLoadDirect); topRow.appendChild(btnRefreshCat);
 
       const filterRow = mk("div", "", "row"); filterRow.style.marginTop = "8px";
       const inSearch = mk("input"); inSearch.placeholder = "Search channel name or category...";
       const selCat = document.createElement("select");
+      const selFilter = document.createElement("select");
+      [["all", "Show All"], ["enabled", "Show Enabled Only"], ["disabled", "Show Disabled Only"]].forEach(([v, t]) => {
+        const o = document.createElement("option"); o.value = v; o.textContent = t; selFilter.appendChild(o);
+      });
       const btnSearch = mk("button", "Search", "primary"); btnSearch.style.flex = "0";
-      const btnRefreshCat = mk("button", "Refresh Channel List"); btnRefreshCat.style.flex = "0";
-      filterRow.appendChild(inSearch); filterRow.appendChild(selCat); filterRow.appendChild(btnSearch); filterRow.appendChild(btnRefreshCat);
+      filterRow.appendChild(inSearch); filterRow.appendChild(selCat); filterRow.appendChild(selFilter); filterRow.appendChild(btnSearch);
 
       const bulkRow = mk("div", "", "actions"); bulkRow.style.marginTop = "8px";
-      const bSelAll = mk("button", "Select Page");
-      const bDeselAll = mk("button", "Deselect Page");
-      const bSelCat = mk("button", "Select Category");
-      const bDeselCat = mk("button", "Deselect Category");
-      const bSave = mk("button", "Save Permissions", "ok");
+      const bCheckAll = mk("button", "Check All (Full Catalog)");
+      const bUncheckAll = mk("button", "Uncheck All (Full Catalog)");
+      const bSave = mk("button", "Save Changes", "ok");
       const bCopy = mk("button", "Copy To Device...");
-      bulkRow.appendChild(bSelAll); bulkRow.appendChild(bDeselAll); bulkRow.appendChild(bSelCat); bulkRow.appendChild(bDeselCat); bulkRow.appendChild(bSave); bulkRow.appendChild(bCopy);
+      bulkRow.appendChild(bCheckAll); bulkRow.appendChild(bUncheckAll); bulkRow.appendChild(bSave); bulkRow.appendChild(bCopy);
 
       const countsLine = mk("div", "", "muted"); countsLine.style.margin = "8px 0";
-      const listBox = mk("div", ""); listBox.style.maxHeight = "300px"; listBox.style.overflowY = "auto";
+      const split = mk("div", ""); split.style.display = "grid"; split.style.gridTemplateColumns = "minmax(220px, 280px) 1fr"; split.style.gap = "12px"; split.style.marginTop = "6px";
+      const catPanel = mk("div", ""); catPanel.style.maxHeight = "340px"; catPanel.style.overflowY = "auto"; catPanel.style.border = "1px solid var(--border)"; catPanel.style.borderRadius = "10px"; catPanel.style.padding = "8px";
+      const listBox = mk("div", ""); listBox.style.maxHeight = "340px"; listBox.style.overflowY = "auto"; listBox.style.border = "1px solid var(--border)"; listBox.style.borderRadius = "10px"; listBox.style.padding = "8px";
+      split.appendChild(catPanel); split.appendChild(listBox);
       const pager = mk("div", "", "actions"); pager.style.marginTop = "8px";
 
-      wrap.appendChild(topRow); wrap.appendChild(filterRow); wrap.appendChild(bulkRow); wrap.appendChild(countsLine); wrap.appendChild(listBox); wrap.appendChild(pager);
-
-      let lastItems = [];
-      let totalItems = 0;
+      wrap.appendChild(topRow); wrap.appendChild(filterRow); wrap.appendChild(bulkRow); wrap.appendChild(countsLine); wrap.appendChild(split); wrap.appendChild(pager);
 
       function updateMetaLine() {
-        const cs = (permData.catalog_states || []).find((x) => x.source_key === activeSource);
+        const cs = lastSyncState || (permData.catalog_states || []).find((x) => x.source_key === activeSource);
         const lastCat = cs && cs.last_catalog_refresh_at ? cs.last_catalog_refresh_at.slice(0, 19).replace("T", " ") : "Never";
+        const catStatus = cs && cs.sync_status ? cs.sync_status : "EMPTY";
         const lastPerm = permData.sync_state && permData.sync_state.last_synced_at ? permData.sync_state.last_synced_at.slice(0, 19).replace("T", " ") : "Never";
-        statusEl.textContent = "Perm Rev: " + (permData.sync_state?.permission_revision || 0) + " (" + (permData.sync_state?.sync_status || "SYNCED") + ") · Last perm sync: " + lastPerm + " · Last catalog refresh: " + lastCat;
-        countsLine.textContent = "Catalog items: " + totalItems + " · Selected IDs: " + selectedIds.size + " · Selected categories: " + selectedCats.size + " · Unselected: " + Math.max(0, totalItems - selectedIds.size);
+        statusEl.textContent = "Perm Rev: " + (permData.sync_state?.permission_revision || 0) + " (" + (permData.sync_state?.sync_status || "SYNCED") + ") · Last perm sync: " + lastPerm + " · Catalog: " + catStatus + " (Last refresh: " + lastCat + ")";
+        if (cs && cs.sync_status === "ERROR" && cs.sync_error) {
+          syncBanner.style.color = "var(--err)";
+          syncBanner.textContent = "Provider / Catalog Error: " + cs.sync_error;
+        } else if (cs && cs.refresh_requested_at) {
+          syncBanner.style.color = "var(--warn)";
+          syncBanner.textContent = "Device-assisted catalog refresh requested. Waiting for the customer device to upload its real channel list...";
+        } else if (mode === "ALLOW_SELECTED") {
+          syncBanner.style.color = "var(--muted)";
+          syncBanner.textContent = "Mode: Allow Selected Only — newly discovered channels stay blocked until explicitly checked.";
+        } else {
+          syncBanner.style.color = "var(--muted)";
+          syncBanner.textContent = "";
+        }
+        const scopeLabel = (selCat.value || inSearch.value.trim()) ? ("Filtered: " + totalFiltered) : ("Full catalog: " + totalCatalog);
+        countsLine.textContent = scopeLabel + " · Enabled: " + totalEnabledServer + " · Disabled: " + totalDisabledServer + " · Explicit IDs: " + selectedIds.size + " · Explicit Categories: " + selectedCats.size;
+        bCheckAll.textContent = (selCat.value || inSearch.value.trim()) ? "Check All Filtered (" + totalFiltered + ")" : "Check All (" + totalCatalog + ")";
+        bUncheckAll.textContent = (selCat.value || inSearch.value.trim()) ? "Uncheck All Filtered (" + totalFiltered + ")" : "Uncheck All (" + totalCatalog + ")";
+      }
+
+      function renderCategories() {
+        clearEl(catPanel);
+        catPanel.appendChild(mk("div", "Categories", "muted"));
+        if (!lastCategories.length) {
+          catPanel.appendChild(mk("div", "No categories loaded yet.", "muted"));
+          return;
+        }
+        lastCategories.forEach((c) => {
+          const catKey = c.category_id || c.category_name;
+          const cnt = Number(c.item_count || 0);
+          const enCnt = Number(c.enabled_count !== undefined ? c.enabled_count : (mode === "ALLOW_ALL" ? cnt : 0));
+          const row = mk("div", ""); row.style.display = "flex"; row.style.alignItems = "center"; row.style.gap = "6px"; row.style.padding = "4px 2px";
+          const cb = document.createElement("input"); cb.type = "checkbox"; cb.style.width = "auto";
+          cb.checked = cnt > 0 && enCnt >= cnt;
+          cb.indeterminate = enCnt > 0 && enCnt < cnt;
+          cb.addEventListener("change", async () => {
+            const action = cb.checked ? "check_category" : "uncheck_category";
+            await applyBulk(action, catKey);
+          });
+          const label = mk("button", (c.category_name || catKey) + " (" + enCnt + "/" + cnt + ")", "");
+          label.style.flex = "1"; label.style.textAlign = "left"; label.style.padding = "4px 6px"; label.style.fontSize = "12px";
+          if (selCat.value === catKey) label.classList.add("primary");
+          label.addEventListener("click", () => { selCat.value = selCat.value === catKey ? "" : catKey; page = 1; loadCatalog(); });
+          row.appendChild(cb); row.appendChild(label);
+          catPanel.appendChild(row);
+        });
+      }
+
+      async function applyBulk(action, categoryOverride) {
+        try {
+          const res = await api("/api/admin/device/permissions/bulk-set", "POST", {
+            device_id: d.device_id,
+            source_key: activeSource,
+            content_type: activeType,
+            action,
+            category: categoryOverride !== undefined ? categoryOverride : selCat.value,
+            q: inSearch.value.trim(),
+            mode
+          });
+          mode = res.mode;
+          selMode.value = mode;
+          selectedIds = new Set(res.selected_ids || []);
+          selectedCats = new Set(res.selected_categories || []);
+          setDirty(false);
+          showToast("Updated " + res.total_affected + " items (rev " + res.permission_revision + ").");
+          permData = await api("/api/admin/device/permissions?device_id=" + encodeURIComponent(d.device_id));
+          await loadCatalog();
+          await loadDevices();
+        } catch (err) {
+          showToast("Error: " + err.message);
+        }
       }
 
       async function loadCatalog() {
         clearEl(listBox); clearEl(pager);
         const q = encodeURIComponent(inSearch.value.trim());
         const cat = encodeURIComponent(selCat.value);
+        const filt = encodeURIComponent(selFilter.value);
         let resp;
         try {
-          resp = await api("/api/admin/device/catalog?device_id=" + encodeURIComponent(d.device_id) + "&source_key=" + encodeURIComponent(activeSource) + "&type=" + activeType + "&q=" + q + "&category=" + cat + "&page=" + page + "&page_size=100");
+          resp = await api("/api/admin/device/catalog?device_id=" + encodeURIComponent(d.device_id) + "&source_key=" + encodeURIComponent(activeSource) + "&type=" + activeType + "&q=" + q + "&category=" + cat + "&filter=" + filt + "&page=" + page + "&page_size=100");
         } catch (e) { listBox.appendChild(mk("div", "Error: " + e.message, "muted")); return; }
         lastItems = resp.items || [];
-        totalItems = resp.total || 0;
+        lastCategories = resp.categories || [];
+        totalFiltered = Number(resp.total || 0);
+        totalCatalog = Number(resp.total_catalog !== undefined ? resp.total_catalog : totalFiltered);
+        totalEnabledServer = Number(resp.total_enabled || 0);
+        totalDisabledServer = Number(resp.total_disabled || 0);
+        lastSyncState = resp.sync_state || null;
+
         const prevCat = selCat.value;
         clearEl(selCat);
         const allOpt = document.createElement("option"); allOpt.value = ""; allOpt.textContent = "All Categories"; selCat.appendChild(allOpt);
-        (resp.categories || []).forEach((c) => {
+        lastCategories.forEach((c) => {
           const o = document.createElement("option"); o.value = c.category_id || c.category_name; o.textContent = (c.category_name || c.category_id) + " (" + c.item_count + ")"; selCat.appendChild(o);
         });
         selCat.value = prevCat;
+
+        renderCategories();
+
         if (!lastItems.length) {
-          listBox.appendChild(mk("div", "No synced catalog items yet for this type. Click 'Refresh Channel List' so the customer device uploads its metadata-only catalog on next sync.", "muted"));
+          listBox.appendChild(mk("div", totalCatalog === 0
+            ? "No channels loaded yet. Click 'Load Channels' to fetch directly from the IPTV provider, or 'Refresh via Device' if the provider restricts server connections."
+            : "No channels match the current search / filter.", "muted"));
         } else {
           lastItems.forEach((it) => {
-            const row = mk("label", ""); row.style.display = "flex"; row.style.alignItems = "center"; row.style.gap = "8px"; row.style.padding = "4px 6px"; row.style.margin = "0"; row.style.cursor = "pointer";
+            const row = mk("label", ""); row.style.display = "flex"; row.style.alignItems = "center"; row.style.gap = "8px"; row.style.padding = "5px 6px"; row.style.margin = "0"; row.style.cursor = "pointer"; row.style.borderBottom = "1px solid rgba(255,255,255,0.05)";
             const cb = document.createElement("input"); cb.type = "checkbox"; cb.style.width = "auto";
-            cb.checked = selectedIds.has(it.content_id) || (it.category_id && selectedCats.has(it.category_id));
+            cb.checked = isCheckedByRule(it);
             cb.addEventListener("change", () => {
-              if (cb.checked) selectedIds.add(it.content_id); else selectedIds.delete(it.content_id);
+              if (mode === "ALLOW_ALL" || mode === "DISABLE_ALL") {
+                mode = cb.checked ? "ALLOW_SELECTED" : "BLOCK_SELECTED";
+                selMode.value = mode;
+                selectedIds.clear();
+                selectedCats.clear();
+              }
+              if (mode === "ALLOW_SELECTED") {
+                if (cb.checked) selectedIds.add(it.content_id);
+                else { selectedIds.delete(it.content_id); if (it.category_id) selectedCats.delete(it.category_id); }
+              } else if (mode === "BLOCK_SELECTED") {
+                if (cb.checked) { selectedIds.delete(it.content_id); if (it.category_id) selectedCats.delete(it.category_id); }
+                else selectedIds.add(it.content_id);
+              }
+              setDirty(true);
               updateMetaLine();
             });
             row.appendChild(cb);
@@ -4713,7 +5583,7 @@ function renderAdminHtml() {
             listBox.appendChild(row);
           });
         }
-        const pages = Math.max(1, Math.ceil(totalItems / 100));
+        const pages = Math.max(1, Math.ceil(totalFiltered / 100));
         const bPrev = mk("button", "Prev"); bPrev.disabled = page <= 1; bPrev.addEventListener("click", () => { page -= 1; loadCatalog(); });
         const bNext = mk("button", "Next"); bNext.disabled = page >= pages; bNext.addEventListener("click", () => { page += 1; loadCatalog(); });
         pager.appendChild(bPrev); pager.appendChild(mk("span", " Page " + page + " / " + pages + " ", "muted")); pager.appendChild(bNext);
@@ -4722,45 +5592,98 @@ function renderAdminHtml() {
 
       selSource.addEventListener("change", () => { activeSource = selSource.value; page = 1; loadLocalRule(); selMode.value = mode; loadCatalog(); });
       selType.addEventListener("change", () => { activeType = selType.value; page = 1; loadLocalRule(); selMode.value = mode; loadCatalog(); });
-      selMode.addEventListener("change", () => { mode = selMode.value; });
+      selMode.addEventListener("change", () => { mode = selMode.value; setDirty(true); updateMetaLine(); });
       btnSearch.addEventListener("click", () => { page = 1; loadCatalog(); });
       selCat.addEventListener("change", () => { page = 1; loadCatalog(); });
-      bSelAll.addEventListener("click", () => { lastItems.forEach((it) => selectedIds.add(it.content_id)); loadCatalog(); });
-      bDeselAll.addEventListener("click", () => { lastItems.forEach((it) => selectedIds.delete(it.content_id)); loadCatalog(); });
-      bSelCat.addEventListener("click", () => { if (!selCat.value) { showToast("Select a category first."); return; } selectedCats.add(selCat.value); loadCatalog(); });
-      bDeselCat.addEventListener("click", () => { if (!selCat.value) { showToast("Select a category first."); return; } selectedCats.delete(selCat.value); loadCatalog(); });
+      selFilter.addEventListener("change", () => { page = 1; loadCatalog(); });
+      bCheckAll.addEventListener("click", () => applyBulk("check_all"));
+      bUncheckAll.addEventListener("click", () => applyBulk("uncheck_all"));
+
+      btnLoadDirect.addEventListener("click", async () => {
+        btnLoadDirect.disabled = true;
+        btnLoadDirect.textContent = "Loading...";
+        syncBanner.style.color = "var(--muted)";
+        syncBanner.textContent = "Connecting to provider to fetch real channel catalog...";
+        try {
+          const res = await api("/api/admin/device/catalog/load-direct", "POST", { device_id: d.device_id, source_key: activeSource });
+          showToast("Loaded " + res.total + " catalog items directly from provider.");
+          permData = await api("/api/admin/device/permissions?device_id=" + encodeURIComponent(d.device_id));
+          page = 1;
+          await loadCatalog();
+        } catch (err) {
+          syncBanner.style.color = "var(--err)";
+          syncBanner.textContent = "Direct load failed: " + err.message + " — Click 'Refresh via Device' to load through the customer device.";
+          showToast("Direct load failed: " + err.message);
+          await loadCatalog();
+        } finally {
+          btnLoadDirect.disabled = false;
+          btnLoadDirect.textContent = "Load Channels";
+        }
+      });
+
       btnRefreshCat.addEventListener("click", async () => {
-        await api("/api/admin/device/catalog/refresh", "POST", { device_id: d.device_id, source_key: activeSource });
-        showToast("Catalog refresh requested for device.");
-        permData = await api("/api/admin/device/permissions?device_id=" + encodeURIComponent(d.device_id));
-        updateMetaLine();
+        try {
+          await api("/api/admin/device/catalog/refresh", "POST", { device_id: d.device_id, source_key: activeSource });
+          showToast("Device-assisted catalog refresh requested.");
+          permData = await api("/api/admin/device/permissions?device_id=" + encodeURIComponent(d.device_id));
+          updateMetaLine();
+          stopPoll();
+          let ticks = 0;
+          pollTimer = setInterval(async () => {
+            ticks += 1;
+            if (ticks > 15) { stopPoll(); return; }
+            try {
+              const p = await api("/api/admin/device/permissions?device_id=" + encodeURIComponent(d.device_id));
+              permData = p;
+              const cs = (p.catalog_states || []).find((x) => x.source_key === activeSource);
+              if (cs && cs.sync_status === "SYNCED" && !cs.refresh_requested_at) {
+                stopPoll();
+                showToast("Catalog synced from customer device!");
+                await loadCatalog();
+              }
+            } catch (_) {}
+          }, 4000);
+        } catch (err) {
+          showToast("Error: " + err.message);
+        }
       });
+
       bSave.addEventListener("click", async () => {
-        const res = await api("/api/admin/device/permissions/save", "POST", {
-          device_id: d.device_id,
-          source_key: activeSource,
-          content_type: activeType,
-          mode,
-          selected_ids: Array.from(selectedIds),
-          selected_categories: Array.from(selectedCats)
-        });
-        showToast("Permissions saved (rev " + res.permission_revision + ").");
-        permData = await api("/api/admin/device/permissions?device_id=" + encodeURIComponent(d.device_id));
-        updateMetaLine();
-        await loadDevices();
+        try {
+          const res = await api("/api/admin/device/permissions/save", "POST", {
+            device_id: d.device_id,
+            source_key: activeSource,
+            content_type: activeType,
+            mode,
+            selected_ids: Array.from(selectedIds),
+            selected_categories: Array.from(selectedCats)
+          });
+          setDirty(false);
+          showToast("Saved! Permission revision " + res.permission_revision + " queued for device sync.");
+          permData = await api("/api/admin/device/permissions?device_id=" + encodeURIComponent(d.device_id));
+          await loadCatalog();
+          await loadDevices();
+        } catch (err) {
+          showToast("Save error: " + err.message);
+        }
       });
+
       bCopy.addEventListener("click", async () => {
         const toDev = prompt("Target Device ID to copy permissions to:");
         if (!toDev) return;
         const toSrc = prompt("Target Source Key on that device:", activeSource);
         if (!toSrc) return;
-        const res = await api("/api/admin/device/permissions/copy", "POST", {
-          from_device_id: d.device_id,
-          from_source_key: activeSource,
-          to_device_id: toDev.trim(),
-          to_source_key: toSrc.trim()
-        });
-        showToast("Copied " + res.copied + " permission rules.");
+        try {
+          const res = await api("/api/admin/device/permissions/copy", "POST", {
+            from_device_id: d.device_id,
+            from_source_key: activeSource,
+            to_device_id: toDev.trim(),
+            to_source_key: toSrc.trim()
+          });
+          showToast("Copied " + res.copied + " permission rules.");
+        } catch (err) {
+          showToast("Copy error: " + err.message);
+        }
       });
 
       await loadCatalog();
@@ -4850,7 +5773,7 @@ function renderAdminHtml() {
     updateQrPreview(st.qr_code_url || "");
     $("setAllowProof").value = st.allow_payment_proof === 0 ? "0" : "1";
     $("setInstructions").value = st.payment_instructions || "";
-    $("setSupport").value = st.support_contact || "Made by Ravi Patidar";
+    $("setSupport").value = st.support_contact || "Developed by RaviPatidar";
     $("setMinVer").value = st.min_supported_version || "1.0.0";
     $("setLatestVer").value = st.latest_app_version || "1.0.0";
     $("setUpdateMsg").value = st.update_message || "";

@@ -48,6 +48,7 @@ import { syncDocumentLanguage } from './services/document-language';
 import { SourceSyncStatusComponent } from './source-sync-status.component';
 import { SmartViewAuthGateComponent } from './auth/smartview-auth-gate.component';
 import { SmartViewAuthService } from './auth/smartview-auth.service';
+import { SmartViewCatalogSyncService } from './auth/smartview-catalog-sync.service';
 import { SmartViewContentPermissionsService } from './auth/smartview-content-permissions.service';
 import { SmartViewIptvConfigSyncService } from './auth/smartview-iptv-config-sync.service';
 import { resolveDisplayMode } from './display-mode-resolver';
@@ -88,6 +89,7 @@ export class AppComponent implements OnInit {
     readonly routeReady = signal(false);
     readonly smartViewAuth = inject(SmartViewAuthService);
     private readonly iptvConfigSync = inject(SmartViewIptvConfigSyncService);
+    private readonly catalogSync = inject(SmartViewCatalogSyncService);
     private readonly contentPermissions = inject(
         SmartViewContentPermissionsService
     );
@@ -232,12 +234,15 @@ export class AppComponent implements OnInit {
         void this.contentPermissions
             .hydrateCachedPolicy()
             .then(() => this.contentPermissions.syncPermissions())
-            .then(() => this.iptvConfigSync.syncIfAuthorized());
+            .then(() => this.iptvConfigSync.syncIfAuthorized())
+            .then(() => this.catalogSync.fulfillPendingRequests());
         if (!this.visibilitySyncBound) {
             this.visibilitySyncBound = true;
             document.addEventListener('visibilitychange', () => {
                 if (!document.hidden && this.smartViewAuth.unlocked()) {
-                    void this.contentPermissions.syncPermissions();
+                    void this.contentPermissions
+                        .syncPermissions()
+                        .then(() => this.catalogSync.fulfillPendingRequests());
                 }
             });
         }

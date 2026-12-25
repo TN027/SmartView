@@ -9,26 +9,24 @@ import {
 
 describe('SmartViewAuthGateComponent', () => {
     let fixture: ComponentFixture<SmartViewAuthGateComponent>;
-    let submitSpy: jest.Mock;
     let refreshSpy: jest.Mock;
-    let qrSpy: jest.Mock;
     let copySpy: jest.Mock;
+    let ensureQrSpy: jest.Mock;
 
     beforeEach(async () => {
-        submitSpy = jest.fn().mockResolvedValue(true);
         refreshSpy = jest.fn().mockResolvedValue(undefined);
-        qrSpy = jest.fn().mockResolvedValue(undefined);
         copySpy = jest.fn().mockResolvedValue(true);
+        ensureQrSpy = jest.fn().mockResolvedValue(undefined);
 
         const settings: SmartViewPublicSettings = {
-            purchase_price: '499',
-            currency: 'INR',
-            upi_id: 'ravipatidar.patel-1@oksbi',
-            upi_payee_name: 'SmartView',
-            qr_code_url: '',
-            payment_instructions: 'Optional proof.',
-            allow_payment_proof: true,
-            support_contact: 'Made by Ravi Patidar',
+            whatsapp_number: '+91 6353017537',
+            whatsapp_url: 'https://wa.me/916353017537',
+            approval_message:
+                'Your request will be reviewed within 24 hours. Please contact us on WhatsApp and share your activation code.',
+            payment_instructions:
+                'Your request will be reviewed within 24 hours. Please contact us on WhatsApp and share your activation code.',
+            allow_payment_proof: false,
+            support_contact: 'Developed by RaviPatidar',
             maintenance_mode: false,
             maintenance_message: '',
         };
@@ -43,22 +41,17 @@ describe('SmartViewAuthGateComponent', () => {
                         statusReason: signal(''),
                         activationCode: signal('SV-ABCD-2345'),
                         settings: signal(settings),
-                        customPrice: signal(''),
-                        effectivePrice: signal('499'),
-                        currency: signal('INR'),
                         errorMessage: signal(''),
                         successMessage: signal(''),
-                        submitting: signal(false),
                         checking: signal(false),
-                        mobileQrDataUrl: signal(''),
-                        mobileQrLoading: signal(false),
+                        whatsappQrDataUrl: signal('data:image/png;base64,qr'),
                         updateAvailable: signal(false),
                         versionBlocked: signal(false),
-                        submitActivationRequest: submitSpy,
                         refreshStatus: refreshSpy,
-                        generateMobileUploadQr: qrSpy,
                         copyText: copySpy,
-                        compressScreenshotFile: jest.fn(),
+                        ensureWhatsAppQr: ensureQrSpy,
+                        getWhatsAppContactUrl: () =>
+                            'https://wa.me/916353017537?text=Hello%20SmartView%2C%20please%20approve%20my%20activation%20code%3A%20SV-ABCD-2345',
                     },
                 },
             ],
@@ -68,39 +61,37 @@ describe('SmartViewAuthGateComponent', () => {
         fixture.detectChanges();
     });
 
-    it('renders SmartView branding, developer credit, device code, and UPI ID', () => {
+    it('renders SmartView branding, Developed by RaviPatidar, WhatsApp approval info, and QR with zero UPI', () => {
         const text = fixture.nativeElement.textContent as string;
         expect(text).toContain('SmartView');
-        expect(text).toContain('Made by Ravi Patidar');
+        expect(text).toContain('Developed by RaviPatidar');
+        expect(text).toContain('Owner Approval Required');
+        expect(text).toContain('24 hours');
         expect(text).toContain('SV-ABCD-2345');
-        expect(text).toContain('ravipatidar.patel-1@oksbi');
-        expect(text).toContain('INR 499');
+        expect(text).toContain('+91 6353017537');
+        expect(text.toLowerCase()).not.toContain('upi');
+        expect(text.toLowerCase()).not.toContain('oksbi');
+
+        const waLink = fixture.nativeElement.querySelector(
+            '[data-test-id="contact-whatsapp-btn"]'
+        ) as HTMLAnchorElement | null;
+        expect(waLink?.href).toContain('https://wa.me/916353017537');
+        expect(waLink?.href).toContain('SV-ABCD-2345');
+
+        const qr = fixture.nativeElement.querySelector(
+            '[data-test-id="whatsapp-qr-img"]'
+        ) as HTMLImageElement | null;
+        expect(qr?.src).toContain('data:image/png;base64,qr');
     });
 
-    it('allows submitting activation request with all optional fields empty', async () => {
-        await fixture.componentInstance.onSubmit();
-        expect(submitSpy).toHaveBeenCalledWith({
-            customerName: '',
-            customerMobile: '',
-            customerEmail: '',
-            paymentReference: '',
-            customerMessage: '',
-            screenshotDataUrl: '',
-            screenshotMime: '',
-        });
-    });
-
-    it('triggers copy, refresh, and mobile QR actions', async () => {
+    it('triggers copy code, copy WhatsApp number, and refresh approval status', async () => {
         await fixture.componentInstance.onCopyCode();
         expect(copySpy).toHaveBeenCalledWith('SV-ABCD-2345');
 
-        await fixture.componentInstance.onCopyUpi();
-        expect(copySpy).toHaveBeenCalledWith('ravipatidar.patel-1@oksbi');
+        await fixture.componentInstance.onCopyWhatsapp();
+        expect(copySpy).toHaveBeenCalledWith('+91 6353017537');
 
         await fixture.componentInstance.onRefresh();
         expect(refreshSpy).toHaveBeenCalled();
-
-        await fixture.componentInstance.onGenerateMobileQr();
-        expect(qrSpy).toHaveBeenCalled();
     });
 });
