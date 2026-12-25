@@ -226,12 +226,11 @@ export class GlobalCollectionDetailHostComponent implements OnDestroy {
                 [plate]="'HOME.PLAYLISTS.SOURCES_WELCOME_PLATE' | translate"
                 [headingLevel]="1"
                 [heading]="emptyState().titleKey | translate"
-                [description]="emptyState().descriptionKey | translate"
-                [actionLabel]="'WORKSPACE.SOURCES.ADD_SOURCE' | translate"
-                actionIcon="add"
+                [description]="
+                    'Your IPTV configuration is being prepared by the owner. Contact: SHLOK07 · WhatsApp: +91 6353017537'
+                "
                 [secondaryLabel]="'WORKSPACE.SHELL.GO_TO_DASHBOARD' | translate"
                 secondaryIcon="space_dashboard"
-                (action)="addPlaylist()"
                 (secondaryAction)="goToDashboard()"
             />
         } @else {

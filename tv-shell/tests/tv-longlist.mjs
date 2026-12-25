@@ -22,15 +22,28 @@ page.on('console', (m) => { if (m.text().startsWith('[tvshell] bridge')) console
 let failures = 0;
 const check = (c, m) => { if (!c) failures++; console.log((c ? '  ✓ ' : '  ✗ ') + m); };
 
-await mockSmartViewAuth(page.context());
+await mockSmartViewAuth(page.context(), {
+    managedSources: [
+        {
+            source_key: 'src_ci_mock_m3u',
+            source_type: 'm3u',
+            display_name: 'Mock M3U',
+            revision: 1,
+            config: {
+                displayName: 'Mock M3U',
+                url: 'http://127.0.0.1:43331/sample.m3u',
+                autoRefresh: false,
+            },
+        },
+    ],
+});
 await page.goto('http://127.0.0.1:43330/workspace/sources', { waitUntil: 'networkidle' });
 await waitForSmartViewUnlocked(page);
-await page.waitForTimeout(800);
-await page.getByRole('button', { name: /Add M3U/i }).click();
-await page.waitForTimeout(600);
-const dialog = page.locator('mat-dialog-container');
-await dialog.locator('input').nth(0).fill('http://127.0.0.1:43331/sample.m3u');
-await dialog.getByRole('button', { name: /Add source/i }).click();
+await page.waitForTimeout(1500);
+check((await page.getByRole('button', { name: /Add M3U|Add Xtream|Add Stalker|Add source/i }).count()) === 0, 'no Add Source buttons rendered on Sources page');
+const mockM3u = page.getByText('Mock M3U').first();
+await mockM3u.waitFor({ state: 'visible', timeout: 10000 });
+await mockM3u.click();
 await page.waitForTimeout(2500);
 
 const focused = () => page.evaluate(() => window.__tvShell.state().active);

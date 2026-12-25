@@ -1,8 +1,9 @@
 import { inject, Injectable, signal } from '@angular/core';
 import { Store } from '@ngrx/store';
 import { firstValueFrom } from 'rxjs';
-import { PlaylistsService } from '@iptvnator/services';
+import { DataService, PlaylistsService } from '@iptvnator/services';
 import { PlaylistActions } from '@iptvnator/m3u-state';
+import { PLAYLIST_UPDATE } from '@iptvnator/shared/interfaces';
 import { SmartViewAuthService } from './smartview-auth.service';
 import {
     reconcileManagedPlaylists,
@@ -52,6 +53,7 @@ function writeStoredMeta(meta: StoredManagedMeta): void {
 export class SmartViewIptvConfigSyncService {
     private readonly auth = inject(SmartViewAuthService);
     private readonly playlistsService = inject(PlaylistsService);
+    private readonly dataService = inject(DataService, { optional: true });
     private readonly store = inject(Store);
 
     private syncInFlight: Promise<void> | null = null;
@@ -118,6 +120,32 @@ export class SmartViewIptvConfigSyncService {
                     plan.toDeleteIds.length > 0;
                 if (hasChanges) {
                     this.store.dispatch(PlaylistActions.loadPlaylists());
+                }
+
+                // Populate channel items for newly created or updated owner-managed M3U URLs
+                // using the existing backend playlist refresh pipeline (preserves ownerManaged flags).
+                if (this.dataService) {
+                    const m3uToHydrate = [...plan.toCreate, ...plan.toUpdate].filter(
+                        (p) =>
+                            Boolean(p.url) &&
+                            !p.serverUrl &&
+                            !p.macAddress &&
+                            !p.playlist?.items?.length
+                    );
+                    for (const m3u of m3uToHydrate) {
+                        try {
+                            await this.dataService.sendIpcEvent(
+                                PLAYLIST_UPDATE,
+                                {
+                                    id: m3u._id,
+                                    url: m3u.url,
+                                    userAgent: m3u.userAgent,
+                                }
+                            );
+                        } catch {
+                            // Non-fatal: retry on next sync/refresh.
+                        }
+                    }
                 }
 
                 const nowIso = new Date().toISOString();

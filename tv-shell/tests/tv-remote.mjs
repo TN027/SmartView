@@ -872,7 +872,7 @@ check(engineChunks.length > 0, 'the built PWA contains discoverable web-player e
         'default startup renders before loading the engines');
     await startupContext.close();
 }
-console.log('16. backup export availability matches the runtime');
+console.log('16. backup import/export/removal are disabled under mandatory owner-managed mode');
 for (const shell of [true, false]) {
     for (const colorScheme of ['light', 'dark']) {
         const backupContext = await browser.newContext({ serviceWorkers: 'block', colorScheme });
@@ -882,19 +882,17 @@ for (const shell of [true, false]) {
         await backupPage.goto(URL_ + '/workspace/settings/backup', { waitUntil: 'networkidle' });
         await waitForSmartViewUnlocked(backupPage);
         const section = backupPage.locator('app-settings-backup-section');
-        const importButton = section.getByRole('button', { name: 'Import', exact: true });
-        await importButton.waitFor({ state: 'visible' });
-        check(await importButton.isEnabled(), `${shell ? 'TV shell' : 'browser'} ${colorScheme} keeps backup import available`);
-        const exportButton = section.getByRole('button', { name: 'Export', exact: true });
-        check((await exportButton.count()) === (shell ? 0 : 1), `${shell ? 'TV shell hides unsupported export' : 'browser retains export'} in ${colorScheme}`);
-        if (!shell) {
-            const pendingDownload = backupPage.waitForEvent('download');
-            await exportButton.click();
-            const download = await pendingDownload;
-            const path = await download.path();
-            check(await download.failure() === null && JSON.parse(readFileSync(path, 'utf8')).kind === 'iptvnator-playlist-backup',
-                `browser ${colorScheme} export writes a valid backup file`);
-        }
+        const notice = section.locator('[data-setting-id="owner-managed-notice"]');
+        await notice.waitFor({ state: 'visible' });
+        const text = (await notice.textContent()) || '';
+        check(/Owner-Managed IPTV Configuration/i.test(text) && text.includes('SHLOK07') && text.includes('+91 6353017537'),
+            `${shell ? 'TV shell' : 'browser'} ${colorScheme} shows mandatory owner-managed notice with SHLOK07 & WhatsApp`);
+        check((await section.getByRole('button', { name: 'Import', exact: true }).count()) === 0,
+            `${shell ? 'TV shell' : 'browser'} ${colorScheme} hides backup Import`);
+        check((await section.getByRole('button', { name: 'Export', exact: true }).count()) === 0,
+            `${shell ? 'TV shell' : 'browser'} ${colorScheme} hides backup Export`);
+        check((await section.getByRole('button', { name: /Remove all/i }).count()) === 0,
+            `${shell ? 'TV shell' : 'browser'} ${colorScheme} hides Remove All Playlists`);
         await backupPage.screenshot({ path: join(SHOTS, `backup-${shell ? 'tv' : 'browser'}-${colorScheme}.png`), fullPage: true });
         await backupContext.close();
     }

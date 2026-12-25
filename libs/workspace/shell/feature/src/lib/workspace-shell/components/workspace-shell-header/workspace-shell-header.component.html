@@ -236,20 +236,7 @@
             class="header-actions header-actions--global"
             [class.header-actions--divided]="hasInlineContextualActions()"
         >
-            @if (isActionInline('add-source')) {
-                <button
-                    type="button"
-                    mat-icon-button
-                    data-test-id="header-add-source"
-                    (click)="onAddPlaylistRequested()"
-                    [matTooltip]="'WORKSPACE.SHELL.ADD_PLAYLIST' | translate"
-                    [attr.aria-label]="
-                        'WORKSPACE.SHELL.ADD_PLAYLIST' | translate
-                    "
-                >
-                    <mat-icon>add</mat-icon>
-                </button>
-            }
+            <!-- Owner-managed-only mode: global Add Source button removed. -->
             @if (showStandaloneCommandTrigger()) {
                 <!-- Without the search field its palette trigger goes too,
                      and on a phone that trigger is the only pointer way
@@ -393,17 +380,7 @@
                     </button>
                 }
                 @case ('add-source') {
-                    <button
-                        type="button"
-                        mat-menu-item
-                        data-test-id="header-add-source-menu-item"
-                        (click)="onAddPlaylistRequested()"
-                    >
-                        <mat-icon>add</mat-icon>
-                        <span>{{
-                            'WORKSPACE.SHELL.ADD_PLAYLIST' | translate
-                        }}</span>
-                    </button>
+                    <!-- Owner-managed-only mode: Add Source removed. -->
                 }
             }
         }

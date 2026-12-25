@@ -291,6 +291,7 @@ export class WorkspaceShellHeaderComponent {
     }
 
     isActionInline(id: HeaderOverflowItemId): boolean {
+        if (id === 'add-source') return false;
         return !this.overflowedActions().has(id);
     }
 

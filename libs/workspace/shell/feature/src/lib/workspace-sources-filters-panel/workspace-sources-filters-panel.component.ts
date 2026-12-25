@@ -137,9 +137,7 @@ export class WorkspaceSourcesFiltersPanelComponent {
     }
 
     addPlaylist(): void {
-        // On a phone the drawer is a focus-trapped modal of its own: it must
-        // not stay open under the dialog.
+        // Owner-managed-only mode: customers cannot add IPTV sources.
         this.contextDrawer?.close();
-        this.workspaceActions?.openAddPlaylistDialog();
     }
 }
