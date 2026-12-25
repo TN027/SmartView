@@ -75,6 +75,14 @@ export default {
         return new Response(null, { status: 204, headers: corsHeaders() });
       }
 
+      // ── Favicon (avoid browser 404 console noise) ─────────────────────────
+      if (method === "GET" && path === "/favicon.ico") {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#2563EB"/><stop offset="100%" stop-color="#7C3AED"/></linearGradient></defs><rect width="64" height="64" rx="14" fill="url(#g)"/><text x="32" y="42" text-anchor="middle" font-family="system-ui,sans-serif" font-size="26" font-weight="800" fill="#fff">SV</text></svg>`;
+        const h = baseSecurityHeaders("image/svg+xml; charset=utf-8", false);
+        h.set("Cache-Control", "public, max-age=86400");
+        return new Response(svg, { status: 200, headers: h });
+      }
+
       // ── Public Health, Settings & Signing Public Key ──────────────────────
       if (method === "GET" && path === "/health") {
         return await handleHealth(env);
@@ -3857,6 +3865,7 @@ function renderAdminHtml() {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>SmartView Admin</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232563EB'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='system-ui,sans-serif' font-size='26' font-weight='800' fill='%23fff'%3ESV%3C/text%3E%3C/svg%3E" />
 <style>
   :root {
     --bg: #080E1E; --panel: #101A33; --card: #162344; --border: #253660;
@@ -3932,14 +3941,16 @@ function renderAdminHtml() {
   <div id="authSection" class="card login-box">
     <h2 id="authTitle" style="margin-top:0;">Owner Sign In</h2>
     <p id="authDesc" class="muted">Private SmartView Admin console. Authorized owner access only.</p>
-    <label for="inUser">Username</label>
-    <input id="inUser" autocomplete="username" />
-    <label for="inPass">Password</label>
-    <input id="inPass" type="password" autocomplete="current-password" />
-    <div style="margin-top:14px;">
-      <button id="btnAuthSubmit" class="primary" style="width:100%;">Sign In</button>
-    </div>
-    <p id="authErr" style="color:var(--err); font-size:13px;"></p>
+    <form id="authForm" novalidate>
+      <label for="inUser">Username</label>
+      <input id="inUser" name="username" autocomplete="username" />
+      <label for="inPass">Password</label>
+      <input id="inPass" name="password" type="password" autocomplete="current-password" />
+      <div style="margin-top:14px;">
+        <button id="btnAuthSubmit" type="submit" class="primary" style="width:100%;">Sign In</button>
+      </div>
+    </form>
+    <p id="authErr" role="alert" style="color:var(--err); font-size:13px;"></p>
   </div>
 
   <div id="appSection" class="hidden">
@@ -4343,7 +4354,7 @@ function renderAdminHtml() {
             });
             const bDel = mk("button", "Remove", "err");
             bDel.addEventListener("click", async () => {
-              if (!confirm("Remove IPTV source \"" + src.display_name + "\" from " + d.activation_code + "?")) return;
+              if (!confirm("Remove IPTV source '" + src.display_name + "' from " + d.activation_code + "?")) return;
               await api("/api/admin/device/iptv-config/delete", "POST", {
                 device_id: d.device_id,
                 source_key: src.source_key,
@@ -5038,21 +5049,38 @@ function renderAdminHtml() {
     }
   }
 
-  $("btnAuthSubmit").addEventListener("click", async () => {
-    $("authErr").textContent = "";
+  let authInFlight = false;
+  async function handleAuthSubmit(event) {
+    if (event && typeof event.preventDefault === "function") event.preventDefault();
+    if (authInFlight) return;
+    const errEl = $("authErr");
+    const btn = $("btnAuthSubmit");
+    const username = $("inUser").value.trim();
+    const password = $("inPass").value;
+    errEl.textContent = "";
+    if (!username || !password) {
+      errEl.textContent = "Please enter both username and password.";
+      return;
+    }
+    authInFlight = true;
+    const prevLabel = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = bootstrapMode ? "Creating account..." : "Signing in...";
     try {
       const endpoint = bootstrapMode ? "/api/admin/bootstrap" : "/api/admin/login";
-      const data = await api(endpoint, "POST", {
-        username: $("inUser").value.trim(),
-        password: $("inPass").value
-      });
+      const data = await api(endpoint, "POST", { username, password });
       csrfToken = data.csrf_token || "";
       $("inPass").value = "";
       await checkSession();
     } catch (e) {
-      $("authErr").textContent = e.message;
+      errEl.textContent = (e && e.message) ? e.message : "Unable to sign in. Check your network connection and retry.";
+    } finally {
+      authInFlight = false;
+      btn.disabled = false;
+      btn.textContent = prevLabel || (bootstrapMode ? "Create Account" : "Sign In");
     }
-  });
+  }
+  $("authForm").addEventListener("submit", handleAuthSubmit);
 
   $("btnLogout").addEventListener("click", async () => {
     await api("/api/admin/logout", "POST", {}).catch(() => {});
