@@ -40,6 +40,9 @@ export type PlaylistMeta = Pick<
     | 'stalkerSignature2'
     | 'sourceSyncBase'
     | 'sourceSyncRevision'
+    | 'ownerManaged'
+    | 'ownerManagedSourceKey'
+    | 'ownerManagedRevision'
 >;
 
 interface StalkerPlaylistSessionMetadata {

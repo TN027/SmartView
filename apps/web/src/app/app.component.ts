@@ -48,6 +48,7 @@ import { syncDocumentLanguage } from './services/document-language';
 import { SourceSyncStatusComponent } from './source-sync-status.component';
 import { SmartViewAuthGateComponent } from './auth/smartview-auth-gate.component';
 import { SmartViewAuthService } from './auth/smartview-auth.service';
+import { SmartViewContentPermissionsService } from './auth/smartview-content-permissions.service';
 import { SmartViewIptvConfigSyncService } from './auth/smartview-iptv-config-sync.service';
 import { resolveDisplayMode } from './display-mode-resolver';
 import { createLogger } from '@iptvnator/shared/logging';
@@ -87,8 +88,12 @@ export class AppComponent implements OnInit {
     readonly routeReady = signal(false);
     readonly smartViewAuth = inject(SmartViewAuthService);
     private readonly iptvConfigSync = inject(SmartViewIptvConfigSyncService);
+    private readonly contentPermissions = inject(
+        SmartViewContentPermissionsService
+    );
     private authenticatedBooted = false;
     private displayModeResizeListener: (() => void) | null = null;
+    private visibilitySyncBound = false;
     get mountWindowControls() {
         return (
             this.runtime.usesCustomWindowControls &&
@@ -147,9 +152,14 @@ export class AppComponent implements OnInit {
         });
 
         effect(() => {
-            const mode = normalizeDisplayMode(
+            const userMode = normalizeDisplayMode(
                 this.settingsStore.displayMode?.()
             );
+            const ownerMode = this.contentPermissions.ownerDisplayMode();
+            const mode =
+                userMode === 'original' && ownerMode
+                    ? normalizeDisplayMode(ownerMode)
+                    : userMode;
             this.applyDisplayMode(mode);
             this.syncDisplayModeResizeListener(mode);
         });
@@ -219,7 +229,18 @@ export class AppComponent implements OnInit {
     private startAuthenticatedApp(): void {
         this.triggerAutoUpdatePlaylists();
         this.store.dispatch(PlaylistActions.loadPlaylists());
-        void this.iptvConfigSync.syncIfAuthorized();
+        void this.contentPermissions
+            .hydrateCachedPolicy()
+            .then(() => this.contentPermissions.syncPermissions())
+            .then(() => this.iptvConfigSync.syncIfAuthorized());
+        if (!this.visibilitySyncBound) {
+            this.visibilitySyncBound = true;
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden && this.smartViewAuth.unlocked()) {
+                    void this.contentPermissions.syncPermissions();
+                }
+            });
+        }
     }
 
     private applyDisplayMode(rawMode: unknown): void {

@@ -150,11 +150,20 @@ export class AndroidTvPlayback {
             },
             (session, retry) => this.handleRetryResult(session, retry)
         );
+        const policyRevoked = () => {
+            if (this.ownedSession()) {
+                this.releaseSession();
+            }
+        };
         window.addEventListener(
             'iptvnator:android-playback-availability',
             availability
         );
         window.addEventListener('iptvnator:android-playback-result', result);
+        window.addEventListener(
+            'smartview:content-policy-revoked',
+            policyRevoked
+        );
         inject(DestroyRef).onDestroy(() => {
             this.clearAutoRetry();
             this.releaseSession();
@@ -162,6 +171,10 @@ export class AndroidTvPlayback {
             window.removeEventListener(
                 'iptvnator:android-playback-availability',
                 availability
+            );
+            window.removeEventListener(
+                'smartview:content-policy-revoked',
+                policyRevoked
             );
             window.removeEventListener(
                 'iptvnator:android-playback-result',
@@ -262,6 +275,73 @@ export class AndroidTvPlayback {
                     if (!this.isCurrent(id) || !this.enabled()) return;
                     const attempt = this.ownedSession();
                     if (!attempt) return;
+                    // Enforce device-specific SmartView content permissions before native bridge launch.
+                    const policyGuard = (
+                        window as unknown as {
+                            __smartViewContentPermissions?: {
+                                hasRestrictions?: boolean;
+                                canAccess?: (
+                                    source:
+                                        | {
+                                              ownerManaged?: boolean;
+                                              ownerManagedSourceKey?: string;
+                                          }
+                                        | null
+                                        | undefined,
+                                    contentType:
+                                        | 'live'
+                                        | 'movie'
+                                        | 'series'
+                                        | 'catchup',
+                                    contentId: string,
+                                    categoryId?: string
+                                ) => { allowed: boolean };
+                            };
+                        }
+                    ).__smartViewContentPermissions;
+                    if (
+                        policyGuard?.hasRestrictions &&
+                        typeof policyGuard.canAccess === 'function'
+                    ) {
+                        const info = current.contentInfo;
+                        const catId = current.catalogIdentity;
+                        const isCatchup = Boolean(
+                            current.archiveSeek || current.archiveTsUrl
+                        );
+                        const contentType = isCatchup
+                            ? 'catchup'
+                            : live
+                              ? 'live'
+                              : info?.contentType === 'episode'
+                                ? 'series'
+                                : 'movie';
+                        const contentId = String(
+                            catId?.id ??
+                                info?.seriesXtreamId ??
+                                info?.contentXtreamId ??
+                                ''
+                        );
+                        const playlistId =
+                            catId?.playlistId ?? info?.playlistId ?? '';
+                        const sourceMeta = playlistId.startsWith('sv-managed-')
+                            ? {
+                                  ownerManaged: true,
+                                  ownerManagedSourceKey: playlistId.slice(
+                                      'sv-managed-'.length
+                                  ),
+                              }
+                            : { ownerManaged: false };
+                        const decision = policyGuard.canAccess(
+                            sourceMeta,
+                            contentType,
+                            contentId,
+                            ''
+                        );
+                        if (!decision.allowed) {
+                            this.handleUnavailable();
+                            return;
+                        }
+                    }
                     this.session.set({ ...attempt, refresh: undefined });
                     const message = createAndroidNativePlaybackMessage({
                         ...session,

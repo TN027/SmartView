@@ -33,7 +33,12 @@ export class PlaylistInfoFileActions {
     }
 
     async exportPlaylist() {
-        if (this.playlist.ownerManaged) {
+        const policyGuard = (
+            window as unknown as {
+                __smartViewContentPermissions?: { managedOnly?: boolean };
+            }
+        ).__smartViewContentPermissions;
+        if (this.playlist.ownerManaged || policyGuard?.managedOnly) {
             return;
         }
         const playlistAsString = await firstValueFrom(
@@ -97,7 +102,12 @@ export class PlaylistInfoFileActions {
      * Copy URL to clipboard
      */
     copyUrl(): void {
-        if (this.playlist.ownerManaged) {
+        const policyGuard = (
+            window as unknown as {
+                __smartViewContentPermissions?: { managedOnly?: boolean };
+            }
+        ).__smartViewContentPermissions;
+        if (this.playlist.ownerManaged || policyGuard?.managedOnly) {
             return;
         }
         const url = this.readUrl();

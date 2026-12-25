@@ -102,6 +102,15 @@ export default {
       if (method === "POST" && path === "/api/device/iptv-config/ack") {
         return await handleDeviceIptvConfigAck(request, env);
       }
+      if (method === "POST" && path === "/api/device/permissions") {
+        return await handleDevicePermissionsFetch(request, env);
+      }
+      if (method === "POST" && path === "/api/device/permissions/ack") {
+        return await handleDevicePermissionsAck(request, env);
+      }
+      if (method === "POST" && path === "/api/device/catalog-upload") {
+        return await handleDeviceCatalogUpload(request, env);
+      }
       if (method === "POST" && path === "/api/device/mobile-upload-link") {
         return await handleDeviceMobileUploadLink(request, env, url.origin);
       }
@@ -207,6 +216,30 @@ export default {
         if (method === "POST" && path === "/api/admin/device/iptv-config/policy") {
           return await handleAdminIptvPolicy(request, env, session);
         }
+        if (method === "GET" && path === "/api/admin/device/permissions") {
+          return await handleAdminGetPermissions(url, env);
+        }
+        if (method === "POST" && path === "/api/admin/device/permissions/save") {
+          return await handleAdminSavePermissions(request, env, session);
+        }
+        if (method === "POST" && path === "/api/admin/device/permissions/copy") {
+          return await handleAdminCopyPermissions(request, env, session);
+        }
+        if (method === "GET" && path === "/api/admin/device/catalog") {
+          return await handleAdminGetCatalog(url, env);
+        }
+        if (method === "POST" && path === "/api/admin/device/catalog/refresh") {
+          return await handleAdminRefreshCatalog(request, env, session);
+        }
+        if (method === "POST" && path === "/api/admin/device/customer-edit") {
+          return await handleAdminDeviceCustomerEdit(request, env, session);
+        }
+        if (method === "POST" && path === "/api/admin/device/display-mode") {
+          return await handleAdminDeviceDisplayMode(request, env, session);
+        }
+        if (method === "GET" && path === "/api/admin/device/audit") {
+          return await handleAdminDeviceAuditLogs(url, env);
+        }
         if (method === "POST" && path === "/api/admin/settings") {
           return await handleAdminUpdateSettings(request, env, session);
         }
@@ -242,19 +275,26 @@ async function handleHealth(env) {
   let schemaReady = false;
   let screenshotTableReady = false;
   let iptvConfigTableReady = false;
+  let contentPermTableReady = false;
   try {
     const ping = await env.MY_DB.prepare("SELECT 1 AS ok").first();
     dbConnected = Boolean(ping && ping.ok === 1);
     if (dbConnected) {
       const tbls = (
         await env.MY_DB.prepare(
-          "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('devices','payment_screenshots','mobile_upload_tokens','device_iptv_configs','device_iptv_policies')"
+          "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('devices','payment_screenshots','mobile_upload_tokens','device_iptv_configs','device_iptv_policies','device_content_permissions','device_catalog_items','device_permission_sync_state','device_catalog_sync_state','device_display_policies')"
         ).all()
       ).results || [];
       const names = new Set(tbls.map((t) => t.name));
       schemaReady = names.has("devices");
       screenshotTableReady = names.has("payment_screenshots") && names.has("mobile_upload_tokens");
       iptvConfigTableReady = names.has("device_iptv_configs") && names.has("device_iptv_policies");
+      contentPermTableReady =
+        names.has("device_content_permissions") &&
+        names.has("device_catalog_items") &&
+        names.has("device_permission_sync_state") &&
+        names.has("device_catalog_sync_state") &&
+        names.has("device_display_policies");
     }
   } catch (_) {
     dbConnected = false;
@@ -293,6 +333,8 @@ async function handleHealth(env) {
       smartview_migration_ready: screenshotTableReady,
       iptv_config_migration_ready: iptvConfigTableReady,
       iptv_encryption_configured: iptvEncryptionConfigured,
+      content_permission_migration_ready: contentPermTableReady,
+      content_permission_api_available: true,
       signing_configured: signingConfigured,
       timestamp: new Date().toISOString()
     },
@@ -1269,11 +1311,15 @@ async function requireAdminSession(request, env, requireCsrf) {
 // ============================================================================
 
 async function handleAdminDashboard(env) {
-  const nowIso = new Date().toISOString();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const recentIso = new Date(nowMs - 24 * 60 * 60 * 1000).toISOString();
   const stats = await env.MY_DB.prepare(
     `SELECT
        COUNT(*) AS total_devices,
        SUM(CASE WHEN d.status = 'ACTIVE' AND (l.is_lifetime = 1 OR l.expires_at IS NULL OR l.expires_at > ?) THEN 1 ELSE 0 END) AS active_devices,
+       SUM(CASE WHEN d.status = 'ACTIVE' AND (l.is_lifetime = 1 OR l.expires_at IS NULL) THEN 1 ELSE 0 END) AS lifetime_devices,
+       SUM(CASE WHEN d.last_verified_at IS NOT NULL AND d.last_verified_at >= ? THEN 1 ELSE 0 END) AS online_recent_devices,
        SUM(CASE WHEN d.status IN ('PAYMENT_SUBMITTED', 'PENDING_PAYMENT') THEN 1 ELSE 0 END) AS pending_devices,
        SUM(CASE WHEN d.status = 'PAYMENT_SUBMITTED' THEN 1 ELSE 0 END) AS pending_review,
        SUM(CASE WHEN d.status IN ('SUSPENDED', 'REVOKED') THEN 1 ELSE 0 END) AS blocked_devices,
@@ -1281,7 +1327,7 @@ async function handleAdminDashboard(env) {
        SUM(CASE WHEN d.status = 'REJECTED' THEN 1 ELSE 0 END) AS rejected_devices
      FROM devices d
      LEFT JOIN licenses l ON l.active_device_id = d.device_id`
-  ).bind(nowIso, nowIso).first();
+  ).bind(nowIso, recentIso, nowIso).first();
 
   const payStats = await env.MY_DB.prepare(
     `SELECT COUNT(*) AS total_submissions,
@@ -1306,6 +1352,8 @@ async function handleAdminDashboard(env) {
       pending_devices: stats?.pending_devices || 0,
       pending_review: stats?.pending_review || 0,
       active_devices: stats?.active_devices || 0,
+      lifetime_devices: stats?.lifetime_devices || 0,
+      online_recent_devices: stats?.online_recent_devices || 0,
       blocked_devices: stats?.blocked_devices || 0,
       expired_devices: stats?.expired_devices || 0,
       rejected_devices: stats?.rejected_devices || 0,
@@ -1341,7 +1389,12 @@ async function handleAdminDevices(url, env) {
       COALESCE((SELECT COUNT(*) FROM device_iptv_configs c WHERE c.device_id = d.device_id), 0) AS iptv_source_count,
       COALESCE((SELECT COUNT(*) FROM device_iptv_configs c WHERE c.device_id = d.device_id AND c.enabled = 1), 0) AS iptv_enabled_count,
       COALESCE((SELECT pol.config_revision FROM device_iptv_policies pol WHERE pol.device_id = d.device_id), 0) AS iptv_config_revision,
-      (SELECT MAX(c.last_synced_at) FROM device_iptv_configs c WHERE c.device_id = d.device_id) AS iptv_last_synced_at
+      (SELECT MAX(c.last_synced_at) FROM device_iptv_configs c WHERE c.device_id = d.device_id) AS iptv_last_synced_at,
+      COALESCE((SELECT dp.display_mode FROM device_display_policies dp WHERE dp.device_id = d.device_id), '') AS display_mode,
+      COALESCE((SELECT ps.permission_revision FROM device_permission_sync_state ps WHERE ps.device_id = d.device_id), 0) AS permission_revision,
+      (SELECT ps.sync_status FROM device_permission_sync_state ps WHERE ps.device_id = d.device_id) AS permission_sync_status,
+      (SELECT ps.last_synced_at FROM device_permission_sync_state ps WHERE ps.device_id = d.device_id) AS permission_last_synced_at,
+      (SELECT MAX(cs.last_catalog_refresh_at) FROM device_catalog_sync_state cs WHERE cs.device_id = d.device_id) AS catalog_last_refresh_at
     FROM devices d
     LEFT JOIN licenses l ON l.active_device_id = d.device_id
     WHERE 1=1
@@ -1767,6 +1820,11 @@ async function handleAdminDeviceDelete(request, env, session) {
   if (!dev) return jsonResponse({ ok: false, error: "Device not found." }, 404);
 
   await env.MY_DB.batch([
+    env.MY_DB.prepare("DELETE FROM device_catalog_items WHERE device_id = ?").bind(deviceId),
+    env.MY_DB.prepare("DELETE FROM device_catalog_sync_state WHERE device_id = ?").bind(deviceId),
+    env.MY_DB.prepare("DELETE FROM device_content_permissions WHERE device_id = ?").bind(deviceId),
+    env.MY_DB.prepare("DELETE FROM device_permission_sync_state WHERE device_id = ?").bind(deviceId),
+    env.MY_DB.prepare("DELETE FROM device_display_policies WHERE device_id = ?").bind(deviceId),
     env.MY_DB.prepare("DELETE FROM device_iptv_configs WHERE device_id = ?").bind(deviceId),
     env.MY_DB.prepare("DELETE FROM device_iptv_policies WHERE device_id = ?").bind(deviceId),
     env.MY_DB.prepare("DELETE FROM mobile_upload_tokens WHERE device_id = ?").bind(deviceId),
@@ -2597,6 +2655,664 @@ async function handleAdminIptvPolicy(request, env, session) {
     getClientIp(request)
   );
   return jsonResponse({ ok: true, managed_only: managedOnly, config_revision: policy.config_revision });
+}
+
+// ============================================================================
+// Device-Wise Content Permissions, Catalog Sync & Device Settings (0004)
+// ============================================================================
+
+const VALID_CONTENT_TYPES = new Set(["live", "movie", "series", "catchup"]);
+const VALID_PERMISSION_MODES = new Set([
+  "ALLOW_ALL",
+  "ALLOW_SELECTED",
+  "BLOCK_SELECTED",
+  "DISABLE_ALL"
+]);
+const VALID_DISPLAY_MODES = new Set([
+  "",
+  "original",
+  "auto-landscape",
+  "phone-landscape",
+  "tablet-landscape",
+  "tv"
+]);
+const DEFAULT_POLICY_OFFLINE_GRACE_MS = 24 * 60 * 60 * 1000;
+const MAX_PERMISSION_IDS = 10000;
+const MAX_PERMISSION_CATEGORIES = 1000;
+const MAX_CATALOG_UPLOAD_BATCH = 500;
+
+function sanitizeStringIdList(raw, maxLen) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of raw) {
+    if (out.length >= maxLen) break;
+    const val = cleanStr(String(item === null || item === undefined ? "" : item), 120);
+    if (val && !seen.has(val)) {
+      seen.add(val);
+      out.push(val);
+    }
+  }
+  return out;
+}
+
+async function bumpDevicePermissionRevision(env, deviceId) {
+  const nowIso = new Date().toISOString();
+  await env.MY_DB.prepare(
+    `INSERT INTO device_permission_sync_state (
+       device_id, permission_revision, sync_status, offline_grace_ms, updated_at
+     ) VALUES (?, 1, 'PENDING', ?, ?)
+     ON CONFLICT(device_id) DO UPDATE SET
+       permission_revision = device_permission_sync_state.permission_revision + 1,
+       sync_status = 'PENDING',
+       updated_at = excluded.updated_at`
+  ).bind(deviceId, DEFAULT_POLICY_OFFLINE_GRACE_MS, nowIso).run();
+  const row = await env.MY_DB.prepare(
+    "SELECT permission_revision, offline_grace_ms FROM device_permission_sync_state WHERE device_id = ?"
+  ).bind(deviceId).first();
+  return row || { permission_revision: 1, offline_grace_ms: DEFAULT_POLICY_OFFLINE_GRACE_MS };
+}
+
+async function handleDevicePermissionsFetch(request, env) {
+  const ip = getClientIp(request);
+  if (!(await checkRateLimit(env, `perm:${ip}`, 90, 300))) {
+    return jsonResponse({ ok: false, error: "Too many permission sync requests." }, 429, true);
+  }
+  if (!env.LICENSE_SIGNING_PRIVATE_KEY_JWK) {
+    return jsonResponse({ ok: false, error: "Server signing key is not configured." }, 503, true);
+  }
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400, true);
+
+  const auth = await verifyDeviceChallengeForConfig(env, body);
+  if (auth.errorResponse) return auth.errorResponse;
+  const { deviceId, nowMs } = auth;
+
+  const device = await env.MY_DB.prepare(
+    "SELECT public_key_hash FROM devices WHERE device_id = ?"
+  ).bind(deviceId).first();
+
+  const knownRevision = Number.isFinite(Number(body.known_revision))
+    ? Number(body.known_revision)
+    : -1;
+
+  const syncState = await env.MY_DB.prepare(
+    "SELECT permission_revision, offline_grace_ms FROM device_permission_sync_state WHERE device_id = ?"
+  ).bind(deviceId).first();
+  const iptvPolicy = await env.MY_DB.prepare(
+    "SELECT managed_only, config_revision FROM device_iptv_policies WHERE device_id = ?"
+  ).bind(deviceId).first();
+  const displayPolicy = await env.MY_DB.prepare(
+    "SELECT display_mode FROM device_display_policies WHERE device_id = ?"
+  ).bind(deviceId).first();
+
+  const permissionRevision = syncState ? Number(syncState.permission_revision || 0) : 0;
+  const managedOnly = Boolean(iptvPolicy && iptvPolicy.managed_only === 1);
+  const displayMode = (displayPolicy && displayPolicy.display_mode) || "";
+  const offlineGraceMs =
+    syncState && Number(syncState.offline_grace_ms) > 0
+      ? Number(syncState.offline_grace_ms)
+      : DEFAULT_POLICY_OFFLINE_GRACE_MS;
+
+  const catalogRequests = (
+    await env.MY_DB.prepare(
+      `SELECT source_key, catalog_revision, refresh_requested_at
+       FROM device_catalog_sync_state
+       WHERE device_id = ? AND refresh_requested_at IS NOT NULL`
+    ).bind(deviceId).all()
+  ).results || [];
+
+  if (knownRevision >= 0 && knownRevision === permissionRevision) {
+    return jsonResponse(
+      {
+        ok: true,
+        unchanged: true,
+        permission_revision: permissionRevision,
+        managed_only: managedOnly,
+        display_mode: displayMode,
+        config_revision: iptvPolicy ? Number(iptvPolicy.config_revision || 0) : 0,
+        catalog_refresh_requests: catalogRequests
+      },
+      200,
+      true
+    );
+  }
+
+  const ruleRows = (
+    await env.MY_DB.prepare(
+      `SELECT source_key, content_type, mode, selected_ids_json, selected_categories_json, policy_revision
+       FROM device_content_permissions
+       WHERE device_id = ?`
+    ).bind(deviceId).all()
+  ).results || [];
+
+  const rules = ruleRows.map((r) => {
+    let ids = [];
+    let cats = [];
+    try { ids = JSON.parse(r.selected_ids_json || "[]"); } catch (_) { ids = []; }
+    try { cats = JSON.parse(r.selected_categories_json || "[]"); } catch (_) { cats = []; }
+    return {
+      source_key: r.source_key,
+      content_type: r.content_type,
+      mode: r.mode,
+      selected_ids: Array.isArray(ids) ? ids : [],
+      selected_categories: Array.isArray(cats) ? cats : [],
+      policy_revision: Number(r.policy_revision || 1)
+    };
+  });
+
+  const payload = {
+    v: 1,
+    app: "SmartView",
+    device_id: deviceId,
+    public_key_hash: device ? device.public_key_hash : "",
+    permission_revision: permissionRevision,
+    managed_only: managedOnly,
+    display_mode: displayMode,
+    issued_at_ms: nowMs,
+    offline_grace_ms: offlineGraceMs,
+    nonce: cleanStr(body.nonce, 128),
+    rules
+  };
+  const payloadB64 = utf8ToBase64Url(JSON.stringify(payload));
+  const signatureB64 = await signLicensePayload(env.LICENSE_SIGNING_PRIVATE_KEY_JWK, payloadB64);
+
+  return jsonResponse(
+    {
+      ok: true,
+      unchanged: false,
+      payload_b64: payloadB64,
+      signature_b64: signatureB64,
+      permission_revision: permissionRevision,
+      managed_only: managedOnly,
+      display_mode: displayMode,
+      config_revision: iptvPolicy ? Number(iptvPolicy.config_revision || 0) : 0,
+      catalog_refresh_requests: catalogRequests
+    },
+    200,
+    true
+  );
+}
+
+async function handleDevicePermissionsAck(request, env) {
+  const ip = getClientIp(request);
+  if (!(await checkRateLimit(env, `permack:${ip}`, 90, 300))) {
+    return jsonResponse({ ok: false, error: "Too many permission acks." }, 429, true);
+  }
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400, true);
+
+  const auth = await verifyDeviceChallengeForConfig(env, body);
+  if (auth.errorResponse) return auth.errorResponse;
+  const { deviceId } = auth;
+
+  const appliedRevision = Number(body.applied_revision || 0);
+  const status = cleanStr(body.status, 16).toUpperCase() === "ERROR" ? "ERROR" : "SYNCED";
+  const errorMsg = status === "ERROR" ? cleanStr(body.error_message, 240) : "";
+  const nowIso = new Date().toISOString();
+
+  await env.MY_DB.batch([
+    env.MY_DB.prepare(
+      `INSERT INTO device_permission_sync_state (
+         device_id, permission_revision, last_synced_revision, last_synced_at, sync_status, sync_error, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(device_id) DO UPDATE SET
+         last_synced_revision = excluded.last_synced_revision,
+         last_synced_at = excluded.last_synced_at,
+         sync_status = excluded.sync_status,
+         sync_error = excluded.sync_error,
+         updated_at = excluded.updated_at`
+    ).bind(deviceId, appliedRevision, appliedRevision, nowIso, status, errorMsg, nowIso),
+    env.MY_DB.prepare(
+      `UPDATE device_content_permissions
+       SET last_synced_revision = ?, last_synced_at = ?, sync_status = ?
+       WHERE device_id = ?`
+    ).bind(appliedRevision, nowIso, status, deviceId)
+  ]);
+
+  return jsonResponse({ ok: true, applied_revision: appliedRevision, sync_status: status }, 200, true);
+}
+
+async function handleDeviceCatalogUpload(request, env) {
+  const ip = getClientIp(request);
+  if (!(await checkRateLimit(env, `catup:${ip}`, 120, 300))) {
+    return jsonResponse({ ok: false, error: "Too many catalog upload requests." }, 429, true);
+  }
+  const body = await readJsonBody(request, 512000);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400, true);
+
+  const auth = await verifyDeviceChallengeForConfig(env, body);
+  if (auth.errorResponse) return auth.errorResponse;
+  const { deviceId } = auth;
+
+  const sourceKey = sanitizeSourceKey(body.source_key);
+  const contentType = cleanStr(body.content_type, 16).toLowerCase();
+  if (!sourceKey || !VALID_CONTENT_TYPES.has(contentType)) {
+    return jsonResponse({ ok: false, error: "Valid source_key and content_type are required." }, 400, true);
+  }
+
+  // Verify the source actually belongs to this device.
+  const srcExists = await env.MY_DB.prepare(
+    "SELECT 1 FROM device_iptv_configs WHERE device_id = ? AND source_key = ?"
+  ).bind(deviceId, sourceKey).first();
+  if (!srcExists) {
+    return jsonResponse({ ok: false, error: "Assigned IPTV source not found for this device." }, 404, true);
+  }
+
+  const rawItems = Array.isArray(body.items) ? body.items : [];
+  if (rawItems.length > MAX_CATALOG_UPLOAD_BATCH) {
+    return jsonResponse({ ok: false, error: `Maximum ${MAX_CATALOG_UPLOAD_BATCH} items per upload chunk.` }, 400, true);
+  }
+
+  const replaceType = body.replace === true;
+  const finalChunk = body.final_chunk === true;
+  const nowIso = new Date().toISOString();
+  const statements = [];
+
+  if (replaceType) {
+    statements.push(
+      env.MY_DB.prepare(
+        "DELETE FROM device_catalog_items WHERE device_id = ? AND source_key = ? AND content_type = ?"
+      ).bind(deviceId, sourceKey, contentType)
+    );
+  }
+
+  // Metadata ONLY: raw stream URLs, cmd, passwords, tokens, and MACs are NEVER stored.
+  for (const item of rawItems) {
+    if (!item || typeof item !== "object") continue;
+    const contentId = cleanStr(String(item.content_id || ""), 120);
+    const title = cleanStr(String(item.title || ""), 200);
+    if (!contentId || !title) continue;
+    const categoryId = cleanStr(String(item.category_id || ""), 120);
+    const categoryName = cleanStr(String(item.category_name || ""), 120);
+    const hasCatchup = item.has_catchup ? 1 : 0;
+    statements.push(
+      env.MY_DB.prepare(
+        `INSERT INTO device_catalog_items (
+           device_id, source_key, content_type, content_id, category_id, category_name, title, has_catchup, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(device_id, source_key, content_type, content_id) DO UPDATE SET
+           category_id = excluded.category_id,
+           category_name = excluded.category_name,
+           title = excluded.title,
+           has_catchup = excluded.has_catchup,
+           updated_at = excluded.updated_at`
+      ).bind(deviceId, sourceKey, contentType, contentId, categoryId, categoryName, title, hasCatchup, nowIso)
+    );
+  }
+
+  if (statements.length > 0) {
+    await env.MY_DB.batch(statements);
+  }
+
+  if (finalChunk) {
+    const counts = (
+      await env.MY_DB.prepare(
+        `SELECT content_type, COUNT(*) AS cnt
+         FROM device_catalog_items
+         WHERE device_id = ? AND source_key = ?
+         GROUP BY content_type`
+      ).bind(deviceId, sourceKey).all()
+    ).results || [];
+    const byType = { live: 0, movie: 0, series: 0, catchup: 0 };
+    for (const c of counts) {
+      if (c.content_type in byType) byType[c.content_type] = Number(c.cnt || 0);
+    }
+    await env.MY_DB.prepare(
+      `INSERT INTO device_catalog_sync_state (
+         device_id, source_key, catalog_revision, live_count, movie_count, series_count, catchup_count,
+         refresh_requested_at, last_catalog_refresh_at, sync_status, updated_at
+       ) VALUES (?, ?, 1, ?, ?, ?, ?, NULL, ?, 'SYNCED', ?)
+       ON CONFLICT(device_id, source_key) DO UPDATE SET
+         live_count = excluded.live_count,
+         movie_count = excluded.movie_count,
+         series_count = excluded.series_count,
+         catchup_count = excluded.catchup_count,
+         refresh_requested_at = NULL,
+         last_catalog_refresh_at = excluded.last_catalog_refresh_at,
+         sync_status = 'SYNCED',
+         updated_at = excluded.updated_at`
+    ).bind(
+      deviceId, sourceKey, byType.live, byType.movie, byType.series, byType.catchup,
+      nowIso, nowIso
+    ).run();
+  }
+
+  return jsonResponse({ ok: true, stored: statements.length - (replaceType ? 1 : 0), final_chunk: finalChunk }, 200, true);
+}
+
+async function handleAdminGetPermissions(url, env) {
+  const deviceId = cleanStr(url.searchParams.get("device_id"), 128);
+  const sourceKey = sanitizeSourceKey(url.searchParams.get("source_key"));
+  if (!isValidDeviceId(deviceId)) {
+    return jsonResponse({ ok: false, error: "Valid device_id is required." }, 400);
+  }
+  const device = await env.MY_DB.prepare(
+    "SELECT device_id, activation_code, platform, device_model, status FROM devices WHERE device_id = ?"
+  ).bind(deviceId).first();
+  if (!device) return jsonResponse({ ok: false, error: "Device not found." }, 404);
+
+  const sources = (
+    await env.MY_DB.prepare(
+      "SELECT source_key, source_type, display_name, enabled FROM device_iptv_configs WHERE device_id = ? ORDER BY id ASC"
+    ).bind(deviceId).all()
+  ).results || [];
+
+  const permRows = (
+    await env.MY_DB.prepare(
+      sourceKey
+        ? "SELECT * FROM device_content_permissions WHERE device_id = ? AND source_key = ?"
+        : "SELECT * FROM device_content_permissions WHERE device_id = ?"
+    ).bind(...(sourceKey ? [deviceId, sourceKey] : [deviceId])).all()
+  ).results || [];
+
+  const rules = permRows.map((r) => {
+    let ids = [];
+    let cats = [];
+    try { ids = JSON.parse(r.selected_ids_json || "[]"); } catch (_) { ids = []; }
+    try { cats = JSON.parse(r.selected_categories_json || "[]"); } catch (_) { cats = []; }
+    return {
+      source_key: r.source_key,
+      content_type: r.content_type,
+      mode: r.mode,
+      selected_ids: ids,
+      selected_categories: cats,
+      policy_revision: r.policy_revision,
+      last_synced_revision: r.last_synced_revision,
+      last_synced_at: r.last_synced_at,
+      sync_status: r.sync_status
+    };
+  });
+
+  const syncState = await env.MY_DB.prepare(
+    "SELECT * FROM device_permission_sync_state WHERE device_id = ?"
+  ).bind(deviceId).first();
+  const catalogStates = (
+    await env.MY_DB.prepare(
+      "SELECT * FROM device_catalog_sync_state WHERE device_id = ?"
+    ).bind(deviceId).all()
+  ).results || [];
+  const displayPolicy = await env.MY_DB.prepare(
+    "SELECT display_mode FROM device_display_policies WHERE device_id = ?"
+  ).bind(deviceId).first();
+
+  return jsonResponse({
+    ok: true,
+    device,
+    sources,
+    rules,
+    sync_state: syncState || { permission_revision: 0, sync_status: "SYNCED", last_synced_at: null },
+    catalog_states: catalogStates,
+    display_mode: displayPolicy ? displayPolicy.display_mode : ""
+  });
+}
+
+async function handleAdminSavePermissions(request, env, session) {
+  const body = await readJsonBody(request, 512000);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+  const deviceId = cleanStr(body.device_id, 128);
+  const sourceKey = sanitizeSourceKey(body.source_key);
+  const contentType = cleanStr(body.content_type, 16).toLowerCase();
+  const mode = cleanStr(body.mode, 24).toUpperCase();
+  if (!isValidDeviceId(deviceId) || !sourceKey) {
+    return jsonResponse({ ok: false, error: "Valid device_id and source_key are required." }, 400);
+  }
+  if (!VALID_CONTENT_TYPES.has(contentType)) {
+    return jsonResponse({ ok: false, error: "Invalid content_type." }, 400);
+  }
+  if (!VALID_PERMISSION_MODES.has(mode)) {
+    return jsonResponse({ ok: false, error: "Invalid permission mode." }, 400);
+  }
+
+  const selectedIds = sanitizeStringIdList(body.selected_ids, MAX_PERMISSION_IDS);
+  const selectedCats = sanitizeStringIdList(body.selected_categories, MAX_PERMISSION_CATEGORIES);
+  const nowIso = new Date().toISOString();
+
+  await env.MY_DB.prepare(
+    `INSERT INTO device_content_permissions (
+       device_id, source_key, content_type, mode, selected_ids_json, selected_categories_json,
+       policy_revision, sync_status, updated_by, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, 1, 'PENDING', ?, ?)
+     ON CONFLICT(device_id, source_key, content_type) DO UPDATE SET
+       mode = excluded.mode,
+       selected_ids_json = excluded.selected_ids_json,
+       selected_categories_json = excluded.selected_categories_json,
+       policy_revision = device_content_permissions.policy_revision + 1,
+       sync_status = 'PENDING',
+       updated_by = excluded.updated_by,
+       updated_at = excluded.updated_at`
+  ).bind(
+    deviceId, sourceKey, contentType, mode,
+    JSON.stringify(selectedIds), JSON.stringify(selectedCats),
+    session.username, nowIso
+  ).run();
+
+  const state = await bumpDevicePermissionRevision(env, deviceId);
+  await writeAuditLog(
+    env,
+    session.username,
+    "CONTENT_PERMISSION_UPDATED",
+    deviceId,
+    "",
+    `Source=${sourceKey} Type=${contentType} Mode=${mode} IDs=${selectedIds.length} Cats=${selectedCats.length} PermRev=${state.permission_revision}`,
+    getClientIp(request)
+  );
+  return jsonResponse({
+    ok: true,
+    permission_revision: state.permission_revision,
+    selected_count: selectedIds.length,
+    category_count: selectedCats.length
+  });
+}
+
+async function handleAdminCopyPermissions(request, env, session) {
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+  const fromDeviceId = cleanStr(body.from_device_id, 128);
+  const fromSourceKey = sanitizeSourceKey(body.from_source_key);
+  const toDeviceId = cleanStr(body.to_device_id, 128);
+  const toSourceKey = sanitizeSourceKey(body.to_source_key);
+  if (!isValidDeviceId(fromDeviceId) || !isValidDeviceId(toDeviceId) || !fromSourceKey || !toSourceKey) {
+    return jsonResponse({ ok: false, error: "Valid source and target device/source keys are required." }, 400);
+  }
+  const sourceRules = (
+    await env.MY_DB.prepare(
+      "SELECT content_type, mode, selected_ids_json, selected_categories_json FROM device_content_permissions WHERE device_id = ? AND source_key = ?"
+    ).bind(fromDeviceId, fromSourceKey).all()
+  ).results || [];
+  if (!sourceRules.length) {
+    return jsonResponse({ ok: false, error: "No permissions found on the source device/source." }, 404);
+  }
+  const nowIso = new Date().toISOString();
+  const stmts = sourceRules.map((r) =>
+    env.MY_DB.prepare(
+      `INSERT INTO device_content_permissions (
+         device_id, source_key, content_type, mode, selected_ids_json, selected_categories_json,
+         policy_revision, sync_status, updated_by, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, 1, 'PENDING', ?, ?)
+       ON CONFLICT(device_id, source_key, content_type) DO UPDATE SET
+         mode = excluded.mode,
+         selected_ids_json = excluded.selected_ids_json,
+         selected_categories_json = excluded.selected_categories_json,
+         policy_revision = device_content_permissions.policy_revision + 1,
+         sync_status = 'PENDING',
+         updated_by = excluded.updated_by,
+         updated_at = excluded.updated_at`
+    ).bind(toDeviceId, toSourceKey, r.content_type, r.mode, r.selected_ids_json, r.selected_categories_json, session.username, nowIso)
+  );
+  await env.MY_DB.batch(stmts);
+  const state = await bumpDevicePermissionRevision(env, toDeviceId);
+  await writeAuditLog(
+    env,
+    session.username,
+    "CONTENT_PERMISSION_COPIED",
+    toDeviceId,
+    "",
+    `From=${fromDeviceId}/${fromSourceKey} To=${toSourceKey} Rules=${sourceRules.length} PermRev=${state.permission_revision}`,
+    getClientIp(request)
+  );
+  return jsonResponse({ ok: true, copied: sourceRules.length, permission_revision: state.permission_revision });
+}
+
+async function handleAdminGetCatalog(url, env) {
+  const deviceId = cleanStr(url.searchParams.get("device_id"), 128);
+  const sourceKey = sanitizeSourceKey(url.searchParams.get("source_key"));
+  const contentType = cleanStr(url.searchParams.get("type") || "live", 16).toLowerCase();
+  const q = cleanStr(url.searchParams.get("q") || "", 120).toLowerCase();
+  const category = cleanStr(url.searchParams.get("category") || "", 120);
+  const page = Math.max(parseInt(url.searchParams.get("page") || "1", 10) || 1, 1);
+  const pageSize = Math.min(Math.max(parseInt(url.searchParams.get("page_size") || "100", 10) || 100, 10), 200);
+  const offset = (page - 1) * pageSize;
+
+  if (!isValidDeviceId(deviceId) || !sourceKey || !VALID_CONTENT_TYPES.has(contentType)) {
+    return jsonResponse({ ok: false, error: "Valid device_id, source_key, and type are required." }, 400);
+  }
+
+  let whereSql = "WHERE device_id = ? AND source_key = ? AND content_type = ?";
+  const binds = [deviceId, sourceKey, contentType];
+  if (category) {
+    whereSql += " AND (category_id = ? OR LOWER(category_name) = LOWER(?))";
+    binds.push(category, category);
+  }
+  if (q) {
+    const like = `%${q}%`;
+    whereSql += " AND (LOWER(title) LIKE ? OR LOWER(category_name) LIKE ?)";
+    binds.push(like, like);
+  }
+
+  const totalRow = await env.MY_DB.prepare(
+    `SELECT COUNT(*) AS cnt FROM device_catalog_items ${whereSql}`
+  ).bind(...binds).first();
+  const items = (
+    await env.MY_DB.prepare(
+      `SELECT content_id, category_id, category_name, title, has_catchup
+       FROM device_catalog_items ${whereSql}
+       ORDER BY category_name ASC, title ASC
+       LIMIT ? OFFSET ?`
+    ).bind(...binds, pageSize, offset).all()
+  ).results || [];
+  const categories = (
+    await env.MY_DB.prepare(
+      `SELECT category_id, category_name, COUNT(*) AS item_count
+       FROM device_catalog_items
+       WHERE device_id = ? AND source_key = ? AND content_type = ?
+       GROUP BY category_id, category_name
+       ORDER BY category_name ASC
+       LIMIT 500`
+    ).bind(deviceId, sourceKey, contentType).all()
+  ).results || [];
+
+  return jsonResponse({
+    ok: true,
+    page,
+    page_size: pageSize,
+    total: Number(totalRow?.cnt || 0),
+    items,
+    categories
+  });
+}
+
+async function handleAdminRefreshCatalog(request, env, session) {
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+  const deviceId = cleanStr(body.device_id, 128);
+  const sourceKey = sanitizeSourceKey(body.source_key);
+  if (!isValidDeviceId(deviceId) || !sourceKey) {
+    return jsonResponse({ ok: false, error: "Valid device_id and source_key are required." }, 400);
+  }
+  const nowIso = new Date().toISOString();
+  await env.MY_DB.prepare(
+    `INSERT INTO device_catalog_sync_state (
+       device_id, source_key, catalog_revision, refresh_requested_at, sync_status, updated_at
+     ) VALUES (?, ?, 1, ?, 'PENDING', ?)
+     ON CONFLICT(device_id, source_key) DO UPDATE SET
+       catalog_revision = device_catalog_sync_state.catalog_revision + 1,
+       refresh_requested_at = excluded.refresh_requested_at,
+       sync_status = 'PENDING',
+       updated_at = excluded.updated_at`
+  ).bind(deviceId, sourceKey, nowIso, nowIso).run();
+  await bumpDevicePermissionRevision(env, deviceId);
+  await writeAuditLog(
+    env,
+    session.username,
+    "CATALOG_REFRESH_REQUESTED",
+    deviceId,
+    "",
+    `Source=${sourceKey}`,
+    getClientIp(request)
+  );
+  return jsonResponse({ ok: true, refresh_requested_at: nowIso });
+}
+
+async function handleAdminDeviceCustomerEdit(request, env, session) {
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+  const deviceId = cleanStr(body.device_id, 128);
+  if (!isValidDeviceId(deviceId)) {
+    return jsonResponse({ ok: false, error: "Valid device_id is required." }, 400);
+  }
+  const customerName = cleanStr(body.customer_name, 120);
+  const customerContact = cleanStr(body.customer_contact, 120);
+  const customerEmail = cleanStr(body.customer_email, 160);
+  const notes = cleanStr(body.notes, 500);
+  const nowIso = new Date().toISOString();
+  const res = await env.MY_DB.prepare(
+    `UPDATE devices
+     SET customer_name = ?, customer_contact = ?, customer_email = ?, notes = ?, updated_at = ?
+     WHERE device_id = ?`
+  ).bind(customerName, customerContact, customerEmail, notes, nowIso, deviceId).run();
+  if (!res.meta || res.meta.changes !== 1) {
+    return jsonResponse({ ok: false, error: "Device not found." }, 404);
+  }
+  await writeAuditLog(env, session.username, "CUSTOMER_DETAILS_UPDATED", deviceId, "", "Updated optional customer details", getClientIp(request));
+  return jsonResponse({ ok: true, device_id: deviceId });
+}
+
+async function handleAdminDeviceDisplayMode(request, env, session) {
+  const body = await readJsonBody(request, 65536);
+  if (!body) return jsonResponse({ ok: false, error: "Invalid JSON payload." }, 400);
+  const deviceId = cleanStr(body.device_id, 128);
+  const displayMode = cleanStr(body.display_mode, 32).toLowerCase();
+  if (!isValidDeviceId(deviceId)) {
+    return jsonResponse({ ok: false, error: "Valid device_id is required." }, 400);
+  }
+  if (!VALID_DISPLAY_MODES.has(displayMode)) {
+    return jsonResponse({ ok: false, error: "Invalid display mode." }, 400);
+  }
+  const nowIso = new Date().toISOString();
+  await env.MY_DB.prepare(
+    `INSERT INTO device_display_policies (device_id, display_mode, updated_by, updated_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(device_id) DO UPDATE SET
+       display_mode = excluded.display_mode,
+       updated_by = excluded.updated_by,
+       updated_at = excluded.updated_at`
+  ).bind(deviceId, displayMode, session.username, nowIso).run();
+  const state = await bumpDevicePermissionRevision(env, deviceId);
+  await writeAuditLog(
+    env,
+    session.username,
+    "DISPLAY_MODE_UPDATED",
+    deviceId,
+    "",
+    `Mode=${displayMode || "user-default"} PermRev=${state.permission_revision}`,
+    getClientIp(request)
+  );
+  return jsonResponse({ ok: true, display_mode: displayMode, permission_revision: state.permission_revision });
+}
+
+async function handleAdminDeviceAuditLogs(url, env) {
+  const deviceId = cleanStr(url.searchParams.get("device_id"), 128);
+  if (!isValidDeviceId(deviceId)) {
+    return jsonResponse({ ok: false, error: "Valid device_id is required." }, 400);
+  }
+  const rows = (
+    await env.MY_DB.prepare(
+      `SELECT id, actor, action, target_device_id, target_license_key, details, ip_address, created_at
+       FROM audit_logs WHERE target_device_id = ? ORDER BY id DESC LIMIT 100`
+    ).bind(deviceId).all()
+  ).results || [];
+  return jsonResponse({ ok: true, logs: rows });
 }
 
 // ============================================================================
@@ -3799,6 +4515,247 @@ function renderAdminHtml() {
     });
   }
 
+  function openCustomerEditModal(d) {
+    openModal("Edit Customer Details: " + d.activation_code, (box) => {
+      const fName = mk("input"); fName.value = d.customer_name || ""; fName.placeholder = "Optional";
+      const fMob = mk("input"); fMob.value = d.customer_contact || ""; fMob.placeholder = "Optional";
+      const fEmail = mk("input"); fEmail.value = d.customer_email || ""; fEmail.placeholder = "Optional";
+      const fNotes = mk("textarea"); fNotes.rows = 3; fNotes.value = d.notes || "";
+      const btns = mk("div", "", "row"); btns.style.marginTop = "14px";
+      const save = mk("button", "Save Details", "primary");
+      const cancel = mk("button", "Cancel"); cancel.addEventListener("click", closeModal);
+      save.addEventListener("click", async () => {
+        closeModal();
+        await runAction("/api/admin/device/customer-edit", {
+          device_id: d.device_id,
+          customer_name: fName.value.trim(),
+          customer_contact: fMob.value.trim(),
+          customer_email: fEmail.value.trim(),
+          notes: fNotes.value.trim()
+        });
+      });
+      btns.appendChild(save); btns.appendChild(cancel);
+      [mk("label", "Customer Name"), fName, mk("label", "Mobile Number"), fMob, mk("label", "Email"), fEmail, mk("label", "Notes"), fNotes, btns].forEach((el) => box.appendChild(el));
+    });
+  }
+
+  function openDisplayModeModal(d) {
+    openModal("Owner Display Mode: " + d.activation_code, (box) => {
+      box.appendChild(mk("div", "Optional per-device default. Leave blank to let customer choose (Original default).", "muted"));
+      const sel = document.createElement("select");
+      [
+        ["", "Customer Choice / Default"],
+        ["original", "Original"],
+        ["auto-landscape", "Auto Landscape"],
+        ["phone-landscape", "Phone Landscape"],
+        ["tablet-landscape", "Tablet Landscape"],
+        ["tv", "TV Mode"]
+      ].forEach(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.appendChild(o); });
+      sel.value = d.display_mode || "";
+      const btns = mk("div", "", "row"); btns.style.marginTop = "14px";
+      const save = mk("button", "Save Display Mode", "primary");
+      const cancel = mk("button", "Cancel"); cancel.addEventListener("click", closeModal);
+      save.addEventListener("click", async () => {
+        closeModal();
+        await runAction("/api/admin/device/display-mode", { device_id: d.device_id, display_mode: sel.value });
+      });
+      btns.appendChild(save); btns.appendChild(cancel);
+      [mk("label", "Display Mode"), sel, btns].forEach((el) => box.appendChild(el));
+    });
+  }
+
+  function openDeviceAuditModal(d) {
+    openModal("Device Audit History: " + d.activation_code, async (box) => {
+      box.style.maxWidth = "680px";
+      const out = mk("div", "Loading audit logs...", "muted");
+      const closeBtn = mk("button", "Close"); closeBtn.style.marginTop = "12px";
+      closeBtn.addEventListener("click", () => { box.style.maxWidth = ""; closeModal(); });
+      box.appendChild(out); box.appendChild(closeBtn);
+      try {
+        const data = await api("/api/admin/device/audit?device_id=" + encodeURIComponent(d.device_id));
+        clearEl(out);
+        if (!data.logs || !data.logs.length) { out.textContent = "No audit entries for this device."; return; }
+        data.logs.forEach((l) => {
+          const row = mk("div", "", "kpi"); row.style.marginBottom = "6px";
+          row.appendChild(mk("div", (l.created_at || "").slice(0, 19).replace("T", " ") + " · " + l.actor + " · " + l.action, "mono"));
+          row.appendChild(mk("div", l.details || "", "muted"));
+          out.appendChild(row);
+        });
+      } catch (e) { out.textContent = "Error: " + e.message; }
+    });
+  }
+
+  function openContentPermissionsModal(d) {
+    openModal("Manage Channels & Content: " + d.activation_code, async (box) => {
+      box.style.maxWidth = "860px";
+      const statusEl = mk("div", "Loading permissions and real provider catalog...", "muted");
+      const wrap = mk("div", "");
+      const closeBtn = mk("button", "Close"); closeBtn.style.marginTop = "12px";
+      closeBtn.addEventListener("click", () => { box.style.maxWidth = ""; closeModal(); });
+      box.appendChild(statusEl); box.appendChild(wrap); box.appendChild(closeBtn);
+
+      let permData;
+      try {
+        permData = await api("/api/admin/device/permissions?device_id=" + encodeURIComponent(d.device_id));
+      } catch (e) { statusEl.textContent = "Error: " + e.message; return; }
+      const sources = permData.sources || [];
+      if (!sources.length) {
+        statusEl.textContent = "Assign an IPTV source first via IPTV Config.";
+        return;
+      }
+
+      let activeSource = sources[0].source_key;
+      let activeType = "live";
+      let page = 1;
+      let mode = "ALLOW_ALL";
+      let selectedIds = new Set();
+      let selectedCats = new Set();
+
+      function loadLocalRule() {
+        const r = (permData.rules || []).find((x) => x.source_key === activeSource && x.content_type === activeType);
+        mode = r ? r.mode : "ALLOW_ALL";
+        selectedIds = new Set((r && r.selected_ids) || []);
+        selectedCats = new Set((r && r.selected_categories) || []);
+      }
+      loadLocalRule();
+
+      const topRow = mk("div", "", "row");
+      const selSource = document.createElement("select");
+      sources.forEach((s) => { const o = document.createElement("option"); o.value = s.source_key; o.textContent = s.display_name + " (" + s.source_type.toUpperCase() + ")"; selSource.appendChild(o); });
+      const selType = document.createElement("select");
+      [["live", "Live TV"], ["movie", "Movies"], ["series", "Series"], ["catchup", "Catch-up"]].forEach(([v, t]) => {
+        const o = document.createElement("option"); o.value = v; o.textContent = t; selType.appendChild(o);
+      });
+      const selMode = document.createElement("select");
+      [
+        ["ALLOW_ALL", "Allow All Content"],
+        ["ALLOW_SELECTED", "Allow Selected Content Only"],
+        ["BLOCK_SELECTED", "Block Selected Content"],
+        ["DISABLE_ALL", "Disable All Content"]
+      ].forEach(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; selMode.appendChild(o); });
+      selMode.value = mode;
+      topRow.appendChild(selSource); topRow.appendChild(selType); topRow.appendChild(selMode);
+
+      const filterRow = mk("div", "", "row"); filterRow.style.marginTop = "8px";
+      const inSearch = mk("input"); inSearch.placeholder = "Search channel name or category...";
+      const selCat = document.createElement("select");
+      const btnSearch = mk("button", "Search", "primary"); btnSearch.style.flex = "0";
+      const btnRefreshCat = mk("button", "Refresh Channel List"); btnRefreshCat.style.flex = "0";
+      filterRow.appendChild(inSearch); filterRow.appendChild(selCat); filterRow.appendChild(btnSearch); filterRow.appendChild(btnRefreshCat);
+
+      const bulkRow = mk("div", "", "actions"); bulkRow.style.marginTop = "8px";
+      const bSelAll = mk("button", "Select Page");
+      const bDeselAll = mk("button", "Deselect Page");
+      const bSelCat = mk("button", "Select Category");
+      const bDeselCat = mk("button", "Deselect Category");
+      const bSave = mk("button", "Save Permissions", "ok");
+      const bCopy = mk("button", "Copy To Device...");
+      bulkRow.appendChild(bSelAll); bulkRow.appendChild(bDeselAll); bulkRow.appendChild(bSelCat); bulkRow.appendChild(bDeselCat); bulkRow.appendChild(bSave); bulkRow.appendChild(bCopy);
+
+      const countsLine = mk("div", "", "muted"); countsLine.style.margin = "8px 0";
+      const listBox = mk("div", ""); listBox.style.maxHeight = "300px"; listBox.style.overflowY = "auto";
+      const pager = mk("div", "", "actions"); pager.style.marginTop = "8px";
+
+      wrap.appendChild(topRow); wrap.appendChild(filterRow); wrap.appendChild(bulkRow); wrap.appendChild(countsLine); wrap.appendChild(listBox); wrap.appendChild(pager);
+
+      let lastItems = [];
+      let totalItems = 0;
+
+      function updateMetaLine() {
+        const cs = (permData.catalog_states || []).find((x) => x.source_key === activeSource);
+        const lastCat = cs && cs.last_catalog_refresh_at ? cs.last_catalog_refresh_at.slice(0, 19).replace("T", " ") : "Never";
+        const lastPerm = permData.sync_state && permData.sync_state.last_synced_at ? permData.sync_state.last_synced_at.slice(0, 19).replace("T", " ") : "Never";
+        statusEl.textContent = "Perm Rev: " + (permData.sync_state?.permission_revision || 0) + " (" + (permData.sync_state?.sync_status || "SYNCED") + ") · Last perm sync: " + lastPerm + " · Last catalog refresh: " + lastCat;
+        countsLine.textContent = "Catalog items: " + totalItems + " · Selected IDs: " + selectedIds.size + " · Selected categories: " + selectedCats.size + " · Unselected: " + Math.max(0, totalItems - selectedIds.size);
+      }
+
+      async function loadCatalog() {
+        clearEl(listBox); clearEl(pager);
+        const q = encodeURIComponent(inSearch.value.trim());
+        const cat = encodeURIComponent(selCat.value);
+        let resp;
+        try {
+          resp = await api("/api/admin/device/catalog?device_id=" + encodeURIComponent(d.device_id) + "&source_key=" + encodeURIComponent(activeSource) + "&type=" + activeType + "&q=" + q + "&category=" + cat + "&page=" + page + "&page_size=100");
+        } catch (e) { listBox.appendChild(mk("div", "Error: " + e.message, "muted")); return; }
+        lastItems = resp.items || [];
+        totalItems = resp.total || 0;
+        const prevCat = selCat.value;
+        clearEl(selCat);
+        const allOpt = document.createElement("option"); allOpt.value = ""; allOpt.textContent = "All Categories"; selCat.appendChild(allOpt);
+        (resp.categories || []).forEach((c) => {
+          const o = document.createElement("option"); o.value = c.category_id || c.category_name; o.textContent = (c.category_name || c.category_id) + " (" + c.item_count + ")"; selCat.appendChild(o);
+        });
+        selCat.value = prevCat;
+        if (!lastItems.length) {
+          listBox.appendChild(mk("div", "No synced catalog items yet for this type. Click 'Refresh Channel List' so the customer device uploads its metadata-only catalog on next sync.", "muted"));
+        } else {
+          lastItems.forEach((it) => {
+            const row = mk("label", ""); row.style.display = "flex"; row.style.alignItems = "center"; row.style.gap = "8px"; row.style.padding = "4px 6px"; row.style.margin = "0"; row.style.cursor = "pointer";
+            const cb = document.createElement("input"); cb.type = "checkbox"; cb.style.width = "auto";
+            cb.checked = selectedIds.has(it.content_id) || (it.category_id && selectedCats.has(it.category_id));
+            cb.addEventListener("change", () => {
+              if (cb.checked) selectedIds.add(it.content_id); else selectedIds.delete(it.content_id);
+              updateMetaLine();
+            });
+            row.appendChild(cb);
+            row.appendChild(mk("span", it.title + (it.category_name ? (" — " + it.category_name) : "")));
+            listBox.appendChild(row);
+          });
+        }
+        const pages = Math.max(1, Math.ceil(totalItems / 100));
+        const bPrev = mk("button", "Prev"); bPrev.disabled = page <= 1; bPrev.addEventListener("click", () => { page -= 1; loadCatalog(); });
+        const bNext = mk("button", "Next"); bNext.disabled = page >= pages; bNext.addEventListener("click", () => { page += 1; loadCatalog(); });
+        pager.appendChild(bPrev); pager.appendChild(mk("span", " Page " + page + " / " + pages + " ", "muted")); pager.appendChild(bNext);
+        updateMetaLine();
+      }
+
+      selSource.addEventListener("change", () => { activeSource = selSource.value; page = 1; loadLocalRule(); selMode.value = mode; loadCatalog(); });
+      selType.addEventListener("change", () => { activeType = selType.value; page = 1; loadLocalRule(); selMode.value = mode; loadCatalog(); });
+      selMode.addEventListener("change", () => { mode = selMode.value; });
+      btnSearch.addEventListener("click", () => { page = 1; loadCatalog(); });
+      selCat.addEventListener("change", () => { page = 1; loadCatalog(); });
+      bSelAll.addEventListener("click", () => { lastItems.forEach((it) => selectedIds.add(it.content_id)); loadCatalog(); });
+      bDeselAll.addEventListener("click", () => { lastItems.forEach((it) => selectedIds.delete(it.content_id)); loadCatalog(); });
+      bSelCat.addEventListener("click", () => { if (!selCat.value) { showToast("Select a category first."); return; } selectedCats.add(selCat.value); loadCatalog(); });
+      bDeselCat.addEventListener("click", () => { if (!selCat.value) { showToast("Select a category first."); return; } selectedCats.delete(selCat.value); loadCatalog(); });
+      btnRefreshCat.addEventListener("click", async () => {
+        await api("/api/admin/device/catalog/refresh", "POST", { device_id: d.device_id, source_key: activeSource });
+        showToast("Catalog refresh requested for device.");
+        permData = await api("/api/admin/device/permissions?device_id=" + encodeURIComponent(d.device_id));
+        updateMetaLine();
+      });
+      bSave.addEventListener("click", async () => {
+        const res = await api("/api/admin/device/permissions/save", "POST", {
+          device_id: d.device_id,
+          source_key: activeSource,
+          content_type: activeType,
+          mode,
+          selected_ids: Array.from(selectedIds),
+          selected_categories: Array.from(selectedCats)
+        });
+        showToast("Permissions saved (rev " + res.permission_revision + ").");
+        permData = await api("/api/admin/device/permissions?device_id=" + encodeURIComponent(d.device_id));
+        updateMetaLine();
+        await loadDevices();
+      });
+      bCopy.addEventListener("click", async () => {
+        const toDev = prompt("Target Device ID to copy permissions to:");
+        if (!toDev) return;
+        const toSrc = prompt("Target Source Key on that device:", activeSource);
+        if (!toSrc) return;
+        const res = await api("/api/admin/device/permissions/copy", "POST", {
+          from_device_id: d.device_id,
+          from_source_key: activeSource,
+          to_device_id: toDev.trim(),
+          to_source_key: toSrc.trim()
+        });
+        showToast("Copied " + res.copied + " permission rules.");
+      });
+
+      await loadCatalog();
+    });
+  }
+
   function openPriceModal(d) {
     openModal("Individual Price: " + d.activation_code, (box) => {
       box.appendChild(mk("div", "Leave blank to use the global default price.", "muted"));
@@ -3859,6 +4816,8 @@ function renderAdminHtml() {
       ["Total Devices", s.total_devices],
       ["Pending Devices", s.pending_devices],
       ["Approved Devices", s.active_devices],
+      ["Lifetime Devices", s.lifetime_devices],
+      ["Active (24h)", s.online_recent_devices],
       ["Blocked Devices", s.blocked_devices],
       ["Expired Licenses", s.expired_devices],
       ["Payment Submissions", s.payment_submissions],
@@ -3948,6 +4907,12 @@ function renderAdminHtml() {
         td4.appendChild(mk("div", "IPTV: " + d.iptv_enabled_count + "/" + d.iptv_source_count + " active (rev " + (d.iptv_config_revision || 0) + ")", "muted"));
         if (d.iptv_last_synced_at) td4.appendChild(mk("div", "Synced: " + String(d.iptv_last_synced_at).slice(0, 16).replace("T", " "), "muted"));
       }
+      if (d.permission_revision > 0) {
+        td4.appendChild(mk("div", "Perms rev " + d.permission_revision + " · " + (d.permission_sync_status || "PENDING"), "muted"));
+      }
+      if (d.display_mode) {
+        td4.appendChild(mk("div", "Display: " + d.display_mode, "muted"));
+      }
       tr.appendChild(td4);
 
       const td5 = document.createElement("td");
@@ -3957,6 +4922,10 @@ function renderAdminHtml() {
       };
 
       addBtn("IPTV Config", "primary", () => openIptvConfigModal(d));
+      addBtn("Manage Channels & Content", "primary", () => openContentPermissionsModal(d));
+      addBtn("Edit Customer", "", () => openCustomerEditModal(d));
+      addBtn("Display Mode", "", () => openDisplayModeModal(d));
+      addBtn("Device Audit", "", () => openDeviceAuditModal(d));
 
       if (effStatus !== "ACTIVE") {
         addBtn("Approve", "ok", () => openApproveModal(d, false));

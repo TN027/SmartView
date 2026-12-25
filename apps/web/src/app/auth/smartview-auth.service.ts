@@ -531,6 +531,222 @@ export class SmartViewAuthService implements OnDestroy {
         }).catch(() => undefined);
     }
 
+    async fetchSignedContentPermissions(knownRevision: number): Promise<{
+        ok: boolean;
+        unchanged?: boolean;
+        payload_b64?: string;
+        signature_b64?: string;
+        permission_revision: number;
+        managed_only?: boolean;
+        display_mode?: string;
+        config_revision?: number;
+        catalog_refresh_requests?: Array<{
+            source_key: string;
+            catalog_revision: number;
+            refresh_requested_at: string;
+        }>;
+    } | null> {
+        if (!this.identity || !this.unlocked()) return null;
+        await this.ensureServerPublicKey();
+        const chalRes = await fetch(
+            `${SMARTVIEW_AUTH_API_URL}/api/device/challenge`,
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ device_id: this.identity.deviceId }),
+            }
+        );
+        const chalData = (await chalRes.json().catch(() => ({}))) as {
+            ok?: boolean;
+            nonce?: string;
+        };
+        if (!chalRes.ok || !chalData.ok || !chalData.nonce) return null;
+
+        const sig = await this.signWithDeviceKey(
+            `${this.identity.deviceId}:${chalData.nonce}`
+        );
+        const res = await fetch(
+            `${SMARTVIEW_AUTH_API_URL}/api/device/permissions`,
+            {
+                method: 'POST',
+                cache: 'no-store',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    device_id: this.identity.deviceId,
+                    nonce: chalData.nonce,
+                    challenge_signature: sig,
+                    known_revision: knownRevision,
+                }),
+            }
+        );
+        if (!res.ok) return null;
+        const data = (await res.json().catch(() => null)) as {
+            ok: boolean;
+            unchanged?: boolean;
+            payload_b64?: string;
+            signature_b64?: string;
+            permission_revision: number;
+            managed_only?: boolean;
+            display_mode?: string;
+            config_revision?: number;
+            catalog_refresh_requests?: Array<{
+                source_key: string;
+                catalog_revision: number;
+                refresh_requested_at: string;
+            }>;
+        } | null;
+        if (!data || !data.ok) return null;
+        if (!data.unchanged && data.payload_b64 && data.signature_b64) {
+            const ok = await this.verifyRawSignedPayload(
+                data.payload_b64,
+                data.signature_b64,
+                chalData.nonce
+            );
+            if (!ok) return null;
+        }
+        return data;
+    }
+
+    async verifyRawSignedPayload(
+        payloadB64: string,
+        signatureB64: string,
+        expectedNonce?: string
+    ): Promise<Record<string, unknown> | null> {
+        if (!this.identity?.serverPublicJwk) return null;
+        try {
+            const pubKey = await crypto.subtle.importKey(
+                'jwk',
+                this.identity.serverPublicJwk,
+                { name: 'ECDSA', namedCurve: 'P-256' },
+                false,
+                ['verify']
+            );
+            const sigBytes = base64UrlToBytes(signatureB64);
+            const ok = await crypto.subtle.verify(
+                { name: 'ECDSA', hash: 'SHA-256' },
+                pubKey,
+                sigBytes as BufferSource,
+                new TextEncoder().encode(payloadB64)
+            );
+            if (!ok) return null;
+            const parsed = JSON.parse(
+                new TextDecoder().decode(base64UrlToBytes(payloadB64))
+            ) as Record<string, unknown>;
+            if (parsed['app'] !== undefined && parsed['app'] !== 'SmartView') {
+                return null;
+            }
+            if (parsed['device_id'] !== this.identity.deviceId) return null;
+            if (parsed['public_key_hash'] !== this.identity.publicKeyHash) {
+                return null;
+            }
+            if (expectedNonce && parsed['nonce'] !== expectedNonce) return null;
+            return parsed;
+        } catch {
+            return null;
+        }
+    }
+
+    async ackContentPermissions(
+        appliedRevision: number,
+        status: 'SYNCED' | 'ERROR',
+        errorMessage = ''
+    ): Promise<void> {
+        if (!this.identity || !this.unlocked()) return;
+        const chalRes = await fetch(
+            `${SMARTVIEW_AUTH_API_URL}/api/device/challenge`,
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ device_id: this.identity.deviceId }),
+            }
+        );
+        const chalData = (await chalRes.json().catch(() => ({}))) as {
+            ok?: boolean;
+            nonce?: string;
+        };
+        if (!chalRes.ok || !chalData.ok || !chalData.nonce) return;
+
+        const sig = await this.signWithDeviceKey(
+            `${this.identity.deviceId}:${chalData.nonce}`
+        );
+        await fetch(`${SMARTVIEW_AUTH_API_URL}/api/device/permissions/ack`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                device_id: this.identity.deviceId,
+                nonce: chalData.nonce,
+                challenge_signature: sig,
+                applied_revision: appliedRevision,
+                status,
+                error_message: errorMessage,
+            }),
+        }).catch(() => undefined);
+    }
+
+    async uploadCatalogChunk(payload: {
+        source_key: string;
+        content_type: 'live' | 'movie' | 'series' | 'catchup';
+        items: Array<{
+            content_id: string;
+            category_id?: string;
+            category_name?: string;
+            title: string;
+            has_catchup?: boolean;
+        }>;
+        replace?: boolean;
+        final_chunk?: boolean;
+    }): Promise<boolean> {
+        if (!this.identity || !this.unlocked()) return false;
+        const chalRes = await fetch(
+            `${SMARTVIEW_AUTH_API_URL}/api/device/challenge`,
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ device_id: this.identity.deviceId }),
+            }
+        );
+        const chalData = (await chalRes.json().catch(() => ({}))) as {
+            ok?: boolean;
+            nonce?: string;
+        };
+        if (!chalRes.ok || !chalData.ok || !chalData.nonce) return false;
+
+        const sig = await this.signWithDeviceKey(
+            `${this.identity.deviceId}:${chalData.nonce}`
+        );
+        // Strip strictly to metadata-only fields (never URLs, cmd, tokens, passwords).
+        const sanitizedItems = payload.items
+            .map((it) => ({
+                content_id: String(it.content_id || '').trim().slice(0, 120),
+                category_id: String(it.category_id || '').trim().slice(0, 120),
+                category_name: String(it.category_name || '')
+                    .trim()
+                    .slice(0, 120),
+                title: String(it.title || '').trim().slice(0, 200),
+                has_catchup: Boolean(it.has_catchup),
+            }))
+            .filter((it) => it.content_id && it.title);
+
+        const res = await fetch(
+            `${SMARTVIEW_AUTH_API_URL}/api/device/catalog-upload`,
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    device_id: this.identity.deviceId,
+                    nonce: chalData.nonce,
+                    challenge_signature: sig,
+                    source_key: payload.source_key,
+                    content_type: payload.content_type,
+                    items: sanitizedItems,
+                    replace: payload.replace === true,
+                    final_chunk: payload.final_chunk === true,
+                }),
+            }
+        );
+        return res.ok;
+    }
+
     ngOnDestroy(): void {
         this.stopPollTimer();
         this.stopReverifyTimer();
@@ -1038,9 +1254,14 @@ function detectSmartViewPlatform(): string {
     const w = window as unknown as {
         electron?: unknown;
         HostedAccessApi?: unknown;
+        tizen?: unknown;
+        webapis?: unknown;
     };
     const ua = navigator.userAgent || '';
     if (w.electron) return 'windows';
+    if (w.tizen || w.webapis || /Tizen|SMART-TV|SmartTV/i.test(ua)) {
+        return 'samsung-tizen';
+    }
     if (w.HostedAccessApi || /AndroidTV|AFT|BRAVIA|SmartView\//i.test(ua)) {
         return 'android-tv';
     }
@@ -1051,6 +1272,21 @@ function detectSmartViewPlatform(): string {
 function getDeviceDisplayName(): string {
     const plat = detectSmartViewPlatform();
     if (plat === 'windows') return 'SmartView Windows';
+    if (plat === 'samsung-tizen') {
+        try {
+            const w = window as unknown as {
+                webapis?: {
+                    productinfo?: { getRealModel?: () => string };
+                };
+            };
+            const model = w.webapis?.productinfo?.getRealModel?.();
+            return model
+                ? `SmartView Samsung TV (${model})`
+                : 'SmartView Samsung TV';
+        } catch {
+            return 'SmartView Samsung TV';
+        }
+    }
     if (plat === 'android-tv') return 'SmartView Android TV';
     return 'SmartView Web';
 }
