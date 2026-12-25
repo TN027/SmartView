@@ -188,20 +188,20 @@ public class SettingsActivity extends Activity {
         nativePlayback.setChecked(true);
         nativePlayback.setEnabled(false);
 
-        // External player on playback error
+        // Android native-only mode: keep external-player prompts disabled and hidden.
+        prefs.setPromptExternalOnError(false);
         CompoundButton prompt = findViewById(R.id.prompt_external);
-        prompt.setChecked(prefs.promptExternalOnError());
-        prompt.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                prefs.setPromptExternalOnError(isChecked);
-            }
-        });
+        prompt.setChecked(false);
+        prompt.setEnabled(false);
+        prompt.setVisibility(View.GONE);
 
-        // Preferred external player
-        List<ExternalPlayer.Candidate> players = ExternalPlayer.installedPlayers(this);
-        if (tvDevice) setupTvPlayers(players);
-        else setupPhonePlayers(players);
+        // Preferred external player hidden in native-only mode.
+        View tvPlayers = findViewById(R.id.player_group);
+        if (tvPlayers != null) tvPlayers.setVisibility(View.GONE);
+        View phonePlayers = findViewById(R.id.phone_player_picker);
+        if (phonePlayers != null) phonePlayers.setVisibility(View.GONE);
+        View playerHint = findViewById(R.id.player_hint);
+        if (playerHint != null) playerHint.setVisibility(View.GONE);
 
         // Remote debugging
         CompoundButton debug = findViewById(R.id.web_debug);

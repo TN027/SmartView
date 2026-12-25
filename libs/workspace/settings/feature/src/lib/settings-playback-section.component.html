@@ -9,32 +9,20 @@
             <h2>{{ 'SETTINGS.CARD_PLAYER' | translate }}</h2>
         </div>
         <div class="settings-card">
-            @if (androidSettingsControls; as controls) {
-                <div
-                    class="setting-item"
-                    data-setting-id="android-external-player"
-                >
+            @if (androidSettingsControls) {
+                <div class="setting-item" data-setting-id="video-player">
                     <div class="setting-item__meta">
-                        <div class="setting-item__title">
-                            {{ 'SETTINGS.ANDROID_EXTERNAL_PLAYER' | translate }}
+                        <div class="setting-item__title" id="video-player-label">
+                            Playback Engine
                         </div>
-                    </div>
-                    <div class="setting-item__control">
-                        <button
-                            type="button"
-                            mat-flat-button
-                            aria-haspopup="dialog"
-                            data-test-id="android-external-player"
-                            (click)="controls.openSettingsSection('playback')"
-                        >
-                            {{
-                                'SETTINGS.ANDROID_EXTERNAL_PLAYER_SETTINGS'
-                                    | translate
-                            }}
-                        </button>
+                        <p>
+                            Built-in Native Android Player (Media3 ExoPlayer).
+                            Always enabled for Live TV, Movies, Series, and
+                            Catch-up regardless of other settings.
+                        </p>
                     </div>
                 </div>
-            }
+            } @else {
             <div class="setting-item" data-setting-id="video-player">
                 <div class="setting-item__meta">
                     <div class="setting-item__title" id="video-player-label">
@@ -84,6 +72,7 @@
                     </app-field>
                 </div>
             </div>
+            }
 
             @if (
                 supportsExternalPlayerPathSettings() &&

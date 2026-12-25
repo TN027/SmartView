@@ -41,6 +41,7 @@
     var isAndroid = !!bridge && typeof bridge.postMessage === 'function';
     var api = { handheld: isAndroid && !!touchLayout };
     var lastRect = null; // where focus last was, for recycled/removed elements
+    var lastRectByPath = {}; // per-section focus memory so returning restores the previous item
     var lastMediaUrl = null;
     // MediaSource playback sessions (see installMediaSourceTracking): the first
     // request of a session is the stream, later ones never replace it.
@@ -938,12 +939,63 @@
         if (scroller) scroller.scrollTop += r.bottom - top + 16;
     }
 
+    function isMovieDetailPath(path) {
+        return /\/(vod|movies?|films?)\/[^/]+/i.test(path || '');
+    }
+
+    function isSeriesDetailPath(path) {
+        return /\/series\/[^/]+/i.test(path || '');
+    }
+
+    function preferredDetailFocus(scope) {
+        if (scope !== document && scope !== document.fullscreenElement) return null;
+        var path = location.pathname || '';
+        var selectors = null;
+        if (isMovieDetailPath(path)) {
+            selectors = [
+                'main [data-test-id="vod-play-button"]',
+                'main [data-test-id*="play-button" i]',
+                'main [data-test-id*="watch" i]',
+                'main button.detail-hero__play',
+                'main button.hero__play',
+                'main button.play-button',
+                'main button[aria-label*="Play" i]'
+            ];
+        } else if (isSeriesDetailPath(path)) {
+            selectors = [
+                'main [data-test-id*="continue" i]',
+                'main [data-test-id*="play-button" i]',
+                'main [data-test-id*="season" i]',
+                'main [role="tab"]',
+                'main .episode-item',
+                'main [data-test-id*="episode" i]'
+            ];
+        }
+        if (!selectors) return null;
+        for (var i = 0; i < selectors.length; i++) {
+            var nodes = scope.querySelectorAll(selectors[i]);
+            for (var j = 0; j < nodes.length; j++) {
+                var el = nodes[j];
+                if (isVisible(el) && qualifies(el)) return el;
+            }
+        }
+        return null;
+    }
+
     function focusFirst(scope, exclude) {
         scope = scope || navigationScope();
+        var detailTarget = !exclude ? preferredDetailFocus(scope) : null;
+        if (detailTarget) {
+            setFocus(detailTarget, { silent: true });
+            return true;
+        }
         var list = candidates(scope, exclude || null);
         if (!list.length) return false;
-        // Prefer whatever is closest to where focus last was, else top-left.
-        var origin = lastRect || { left: 0, top: 0, right: 0, bottom: 0 };
+        // Prefer whatever is closest to where focus last was for this section, else top-left.
+        var origin = lastRectByPath[location.pathname] || lastRect || { left: 0, top: 0, right: 0, bottom: 0 };
+        var hasMainContent = scope === document && list.some(function (item) {
+            return !!item.el.closest('main,[role="main"],.cdk-overlay-pane');
+        });
         var best = null, bestScore = Infinity;
         for (var i = 0; i < list.length; i++) {
             var r = list[i].rect;
@@ -951,10 +1003,13 @@
             var dy = (r.top + r.bottom) / 2 - (origin.top + origin.bottom) / 2;
             var score = dx * dx + dy * dy + 1;
             // Content beats chrome: rows, cards and links over icon buttons,
-            // the main area over toolbars and rails.
+            // the main area over toolbars and rails. Never accidentally prefer
+            // the dashboard link when real section content is present.
             var el = list[i].el;
             if (/mat-mdc-icon-button/.test(el.className || '')) score *= 3;
-            if (scope === document && !el.closest('main,[role="main"],.cdk-overlay-pane')) score *= 2;
+            if (hasMainContent && !el.closest('main,[role="main"],.cdk-overlay-pane')) score *= 12;
+            else if (scope === document && !el.closest('main,[role="main"],.cdk-overlay-pane')) score *= 2;
+            if (el.matches && el.matches('a[href*="/workspace/dashboard"]') && hasMainContent) score *= 20;
             if (el.closest(TOAST_SELECTOR)) score *= 4;
             if (score < bestScore) {
                 bestScore = score;
@@ -1461,6 +1516,21 @@
             return true;
         }
         return false;
+    };
+
+    /** Reset saved TV remote focus & category memory to defaults. */
+    api.resetRemotePreferences = function () {
+        lastRect = null;
+        lastRectByPath = {};
+        try {
+            var keys = [];
+            for (var i = 0; i < localStorage.length; i++) {
+                var k = localStorage.key(i);
+                if (k && k.indexOf(LAST_LIVE_KEY) === 0) keys.push(k);
+            }
+            keys.forEach(function (k) { localStorage.removeItem(k); });
+        } catch (e) { /* ignore */ }
+        return true;
     };
 
     var KEY_CODES = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Enter: 13 };
@@ -2059,6 +2129,7 @@
             for (var i = 0; i < previous.length; i++) if (previous[i] !== t) previous[i].classList.remove(FOCUS_CLASS);
             paintFocus(t);
             lastRect = rectOf(t);
+            if (location.pathname) lastRectByPath[location.pathname] = lastRect;
         }, true);
         // When the focused element disappears (virtual scroll recycling, route
         // change), re-establish focus near the previous position.

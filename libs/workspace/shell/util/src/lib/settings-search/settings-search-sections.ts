@@ -81,6 +81,12 @@ export const SETTINGS_SECTION_DEFINITIONS: readonly SettingsSectionDefinition[] 
             group: 'devices',
         },
         {
+            id: 'tv-remote',
+            navLabelKey: 'Remote Control',
+            icon: 'settings_remote',
+            group: 'devices',
+        },
+        {
             id: 'profiles',
             navLabelKey: 'SETTINGS.NAV_PROFILES',
             icon: 'group',

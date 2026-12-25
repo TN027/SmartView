@@ -81,6 +81,7 @@ import { SettingsParentalLockSectionComponent } from './settings-parental-sectio
 import { SettingsPlaybackSectionComponent } from './settings-playback-section.component';
 import { SettingsRemoteControlFacade } from './settings-remote-control.facade';
 import { SettingsRemoteControlSectionComponent } from './settings-remote-control-section.component';
+import { SettingsTvRemoteSectionComponent } from './settings-tv-remote-section.component';
 import { SettingsSearchFacade } from './settings-search.facade';
 import { SettingsSearchResultsComponent } from './settings-search-results.component';
 import { SettingsTmdbSectionComponent } from './settings-tmdb-section.component';
@@ -129,6 +130,7 @@ import { SettingsSnackbarService } from './settings-snackbar.service';
         SettingsParentalLockSectionComponent,
         SettingsPlaybackSectionComponent,
         SettingsRemoteControlSectionComponent,
+        SettingsTvRemoteSectionComponent,
         SettingsSearchResultsComponent,
         SettingsProfilesSectionComponent,
         SETTINGS_LAB_SECTIONS,

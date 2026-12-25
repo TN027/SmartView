@@ -802,13 +802,8 @@ export class GroupsViewComponent {
      * persists the emitted list exactly as it does for the dialog. No menu
      * while the feature is off (`lockedGroupTitles` is null then).
      */
-    onGroupContextMenu(groupKey: string, event: MouseEvent): void {
-        const locked = this.lockedGroupTitles();
-        if (locked === null) {
-            return;
-        }
-        this.groupLockKey = groupKey;
-        this.groupLockMenu()?.open(event, locked.includes(groupKey));
+    onGroupContextMenu(_groupKey: string, _event: MouseEvent): void {
+        // Hide/Unhide and lock management live exclusively inside Settings > Parental Controls.
     }
 
     /**

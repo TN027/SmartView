@@ -9,17 +9,15 @@
         [(searchTerm)]="categorySearchTerm"
         [sortMode]="categorySortMode()"
         (sortModeChange)="setCategorySortMode($event)"
-        [showManage]="isXtreamCategories() || isStalkerCategories()"
-        [manageDisabled]="
-            !canManageXtreamCategories() && !canManageStalkerCategories()
-        "
+        [showManage]="false"
+        [manageDisabled]="true"
         manageTestId="context-manage-categories"
         (manageRequested)="
             isStalkerCategories()
                 ? openManageStalkerCategories()
                 : openManageCategories()
         "
-        [showHide]="canHideCategories()"
+        [showHide]="false"
         hideTestId="context-hide-categories"
         (hideRequested)="hideCategories()"
     />
@@ -121,7 +119,4 @@
     }
 </div>
 
-<app-category-lock-menu
-    #categoryLockMenu
-    (toggleRequested)="onCategoryLockToggle($event)"
-/>
+<!-- Category hide/lock management lives exclusively inside Settings > Parental Controls. -->
