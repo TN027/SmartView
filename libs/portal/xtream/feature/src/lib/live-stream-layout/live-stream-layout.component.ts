@@ -33,12 +33,12 @@ import { MatMenuModule } from '@angular/material/menu';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { TranslatePipe } from '@ngx-translate/core';
 import {
+    ChannelListItemComponent,
     MenuItemRadioCheckDirective,
     MenuItemRadioDirective,
     ResizableDirective,
 } from '@iptvnator/ui/components';
 import {
-    GridListComponent,
     InfiniteScrollDirective,
     ChannelListHiddenStateComponent,
     createLiveEpgPanelState,
@@ -106,6 +106,7 @@ import { ActivatedRoute, NavigationEnd, Router } from '@angular/router';
 import {
     EpgPreferencesService,
     DatabaseService,
+    ParentalContentVisibilityService,
     ParentalLockService,
     RecordingsService,
     ProviderCatchUpService,
@@ -180,7 +181,7 @@ interface LiveTune {
         MenuItemRadioCheckDirective,
         MenuItemRadioDirective,
         NgTemplateOutlet,
-        GridListComponent,
+        ChannelListItemComponent,
         InfiniteScrollDirective,
         PortalChannelsListComponent,
         ChannelListHiddenStateComponent,
@@ -221,6 +222,7 @@ export class LiveStreamLayoutComponent
     private readonly settingsStore = inject(SettingsStore);
     private readonly portalPlayer = inject(PORTAL_PLAYER);
     private readonly parentalLock = inject(ParentalLockService);
+    private readonly contentVisibility = inject(ParentalContentVisibilityService, { optional: true });
     private readonly databaseService = inject(DatabaseService);
     private readonly sourceActivity = inject(SourceActivityService);
     private readonly liveAutoOpenState = inject(LiveStreamAutoOpenStateService);
@@ -465,13 +467,24 @@ export class LiveStreamLayoutComponent
     readonly liveChannelSortLabelKey = computed(() =>
         getNameSortModeLabelKey(this.liveChannelSortMode())
     );
-    readonly liveRootItems = computed(
-        () =>
+    readonly liveRootItems = computed(() => {
+        const items =
             this.xtreamStore.getPaginatedContent() as unknown as Record<
                 string,
                 unknown
-            >[]
-    );
+            >[];
+        const pid = this.xtreamStore.currentPlaylist()?.id;
+        if (!pid || !this.contentVisibility) return items;
+        this.contentVisibility.version();
+        return items.filter(
+            (item) =>
+                !this.contentVisibility!.isItemHidden(
+                    pid,
+                    'live',
+                    String(item['stream_id'] ?? item['id'] ?? '')
+                )
+        );
+    });
     readonly liveRootItemCount = computed(
         () => this.xtreamStore.selectItemsFromSelectedCategory().length
     );

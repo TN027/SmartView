@@ -42,6 +42,145 @@
     var api = { handheld: isAndroid && !!touchLayout };
     var lastRect = null; // where focus last was, for recycled/removed elements
     var lastRectByPath = {}; // per-section focus memory so returning restores the previous item
+    var lastScrollByPath = {}; // per-section scroll memory so returning restores vertical position
+    var lastEpisodeBySeriesPath = {}; // remembered episode selector per series detail route
+    var pendingDetailFocus = null; // cancellable MutationObserver waiter for async movie/series detail loads
+    var mappingCaptureActive = false; // pauses global custom-key dispatch while Settings captures a button
+    var MAPPINGS_STORAGE_KEY = 'smartview_tv_remote_mappings_v1';
+    var PROTECTED_KEYS = { ArrowUp: true, ArrowDown: true, ArrowLeft: true, ArrowRight: true, Enter: true };
+    var REMOTE_ACTIONS = [
+        { action: 'back', label: 'Back / Exit', defaultKey: 'Escape', defaultKeyCode: 27 },
+        { action: 'menu', label: 'Context Menu', defaultKey: 'ContextMenu', defaultKeyCode: 93 },
+        { action: 'settings', label: 'Open Settings', defaultKey: 'Settings', defaultKeyCode: 0 },
+        { action: 'home', label: 'Home / Dashboard', defaultKey: 'ColorF0Red', defaultKeyCode: 403 },
+        { action: 'search', label: 'Search', defaultKey: 'ColorF1Green', defaultKeyCode: 404 },
+        { action: 'favorites', label: 'Favorites', defaultKey: 'ColorF2Yellow', defaultKeyCode: 405 },
+        { action: 'live_tv', label: 'Live TV', defaultKey: 'Guide', defaultKeyCode: 458 },
+        { action: 'movies', label: 'Movies', defaultKey: '', defaultKeyCode: 0 },
+        { action: 'series', label: 'Series', defaultKey: '', defaultKeyCode: 0 },
+        { action: 'play_pause', label: 'Play / Pause', defaultKey: 'MediaPlayPause', defaultKeyCode: 179 },
+        { action: 'fast_forward', label: 'Fast Forward (+30s)', defaultKey: 'MediaFastForward', defaultKeyCode: 228 },
+        { action: 'rewind', label: 'Rewind (-15s)', defaultKey: 'MediaRewind', defaultKeyCode: 227 },
+        { action: 'channel_up', label: 'Channel Up', defaultKey: 'ChannelUp', defaultKeyCode: 427 },
+        { action: 'channel_down', label: 'Channel Down', defaultKey: 'ChannelDown', defaultKeyCode: 428 },
+        { action: 'next_episode', label: 'Next Episode', defaultKey: 'MediaTrackNext', defaultKeyCode: 176 },
+        { action: 'previous_episode', label: 'Previous Episode', defaultKey: 'MediaTrackPrevious', defaultKeyCode: 177 },
+        { action: 'aspect_ratio', label: 'Aspect Ratio / Picture Mode', defaultKey: 'Info', defaultKeyCode: 457 },
+        { action: 'audio_track', label: 'Audio Track', defaultKey: '', defaultKeyCode: 0 },
+        { action: 'subtitle_track', label: 'Subtitle Track', defaultKey: 'ColorF3Blue', defaultKeyCode: 406 }
+    ];
+    function defaultMappings() {
+        var map = {};
+        for (var i = 0; i < REMOTE_ACTIONS.length; i++) {
+            var item = REMOTE_ACTIONS[i];
+            if (item.defaultKey) map[item.action] = { key: item.defaultKey, keyCode: item.defaultKeyCode || 0 };
+        }
+        return map;
+    }
+    var customMappings = (function loadMappings() {
+        var base = defaultMappings();
+        try {
+            var raw = localStorage.getItem(MAPPINGS_STORAGE_KEY);
+            if (!raw) return base;
+            var parsed = JSON.parse(raw);
+            if (!parsed || typeof parsed !== 'object') return base;
+            for (var i = 0; i < REMOTE_ACTIONS.length; i++) {
+                var act = REMOTE_ACTIONS[i].action;
+                if (!Object.prototype.hasOwnProperty.call(parsed, act)) continue;
+                var entry = parsed[act];
+                if (entry === null) { delete base[act]; continue; }
+                if (entry && typeof entry.key === 'string' && !PROTECTED_KEYS[entry.key]) {
+                    base[act] = { key: entry.key, keyCode: Number(entry.keyCode) || 0 };
+                }
+            }
+        } catch (e) { /* keep defaults */ }
+        return base;
+    })();
+    function saveMappings() {
+        try { localStorage.setItem(MAPPINGS_STORAGE_KEY, JSON.stringify(customMappings)); } catch (e) { /* ignore */ }
+    }
+    function actionMeta(action) {
+        for (var i = 0; i < REMOTE_ACTIONS.length; i++) if (REMOTE_ACTIONS[i].action === action) return REMOTE_ACTIONS[i];
+        return null;
+    }
+    function findActionByKey(key, keyCode) {
+        if (!key && !keyCode) return null;
+        for (var i = 0; i < REMOTE_ACTIONS.length; i++) {
+            var act = REMOTE_ACTIONS[i].action;
+            var m = customMappings[act];
+            if (!m || !m.key) continue;
+            if (m.key === key) return REMOTE_ACTIONS[i];
+            if (keyCode && m.keyCode && Number(m.keyCode) === Number(keyCode) && !key) return REMOTE_ACTIONS[i];
+        }
+        return null;
+    }
+    function navigateToAppPath(target) {
+        var link = document.querySelector('a[href*="' + target + '"]');
+        if (link && isVisible(link)) {
+            link.click();
+            scheduleRefocus();
+            return true;
+        }
+        if (location.pathname !== target) {
+            history.pushState({}, '', target);
+            window.dispatchEvent(new PopStateEvent('popstate'));
+            scheduleRefocus();
+            return true;
+        }
+        return false;
+    }
+    function executeMappedAction(action) {
+        switch (action) {
+            case 'back': return api.back();
+            case 'menu': return api.menu();
+            case 'settings': return api.openSettings();
+            case 'home': return navigateToAppPath('/workspace/dashboard');
+            case 'search': {
+                var searchInput = document.querySelector('input[type="search"],[data-test-id*="search" i] input,input[placeholder*="Search" i]');
+                if (searchInput && isVisible(searchInput)) { setFocus(searchInput); return true; }
+                return navigateToAppPath('/workspace/search');
+            }
+            case 'favorites': return navigateToAppPath('/workspace/favorites');
+            case 'live_tv': {
+                var liveLink = document.querySelector('a[href*="/live"]');
+                if (liveLink && isVisible(liveLink)) { liveLink.click(); scheduleRefocus(); return true; }
+                return false;
+            }
+            case 'movies': {
+                var vodLink = document.querySelector('a[href*="/vod"],a[href*="/movies"]');
+                if (vodLink && isVisible(vodLink)) { vodLink.click(); scheduleRefocus(); return true; }
+                return false;
+            }
+            case 'series': {
+                var seriesLink = document.querySelector('a[href*="/series"]');
+                if (seriesLink && isVisible(seriesLink)) { seriesLink.click(); scheduleRefocus(); return true; }
+                return false;
+            }
+            case 'play_pause': return api.media('playpause');
+            case 'fast_forward': return api.media('fastforward');
+            case 'rewind': return api.media('rewind');
+            case 'channel_up': return api.media('channelup');
+            case 'channel_down': return api.media('channeldown');
+            case 'next_episode': return api.media('next');
+            case 'previous_episode': return api.media('previous');
+            case 'aspect_ratio': {
+                var aspectBtn = document.querySelector('[data-test-id*="aspect" i],[aria-label*="aspect" i],[aria-label*="picture" i]');
+                if (aspectBtn && isVisible(aspectBtn) && !isDisabled(aspectBtn)) { aspectBtn.click(); return true; }
+                return false;
+            }
+            case 'audio_track': {
+                var audioBtn = document.querySelector('[data-test-id*="audio" i],[aria-label*="audio" i]');
+                if (audioBtn && isVisible(audioBtn) && !isDisabled(audioBtn)) { audioBtn.click(); return true; }
+                return false;
+            }
+            case 'subtitle_track': {
+                var subBtn = document.querySelector('[data-test-id*="subtitle" i],[data-test-id*="caption" i],[aria-label*="subtitle" i],[aria-label*="caption" i]');
+                if (subBtn && isVisible(subBtn) && !isDisabled(subBtn)) { subBtn.click(); return true; }
+                return false;
+            }
+            default: return false;
+        }
+    }
     var lastMediaUrl = null;
     // MediaSource playback sessions (see installMediaSourceTracking): the first
     // request of a session is the stream, later ones never replace it.
@@ -96,6 +235,9 @@
             '.' + FOCUS_CLASS + ':-webkit-full-screen,:-webkit-full-screen video.' + FOCUS_CLASS +
             '{outline:none!important;box-shadow:none!important}' +
             'body.tv-shell ::-webkit-scrollbar{width:0;height:0}' +
+            // Android launches playback strictly in fullscreen native Media3 ExoPlayer:
+            // never reserve an inline video preview box during Live TV channel browsing.
+            'html.android-tv-shell .content-container .video-player:not(:has(app-audio-player)){position:fixed!important;width:0!important;height:0!important;min-width:0!important;min-height:0!important;padding:0!important;margin:0!important;overflow:hidden!important;opacity:0!important;pointer-events:none!important}' +
             LITE_MOTION_CSS;
         (document.head || document.documentElement).appendChild(style);
     }
@@ -701,11 +843,105 @@
         var selected = /\bselected\b/.test(item.className) || item.getAttribute('aria-current') === 'true';
         storageSet(LAST_LIVE_KEY + route.base, selected ? '' : item.getAttribute('data-category-id') || '');
     }
+    function cancelPendingDetailFocus() {
+        if (!pendingDetailFocus) return;
+        try { pendingDetailFocus.observer.disconnect(); } catch (e) { /* ignore */ }
+        clearTimeout(pendingDetailFocus.timer);
+        pendingDetailFocus = null;
+    }
+
+    function preferredDetailErrorAction(scope) {
+        var selectors = [
+            'main [data-test-id*="retry" i]',
+            'main .error-state button',
+            'main [role="alert"] button',
+            '[data-tv-back],.header-back,[data-test-id="workspace-header-back"]'
+        ];
+        for (var i = 0; i < selectors.length; i++) {
+            var nodes = scope.querySelectorAll(selectors[i]);
+            for (var j = 0; j < nodes.length; j++) {
+                if (isVisible(nodes[j]) && qualifies(nodes[j])) return nodes[j];
+            }
+        }
+        return null;
+    }
+
+    function startPendingDetailFocus(path) {
+        cancelPendingDetailFocus();
+        if (touchLayout) return;
+        if (!isMovieDetailPath(path) && !isSeriesDetailPath(path)) return;
+        var startedPath = path;
+        function tryFocus() {
+            if (location.pathname !== startedPath) { cancelPendingDetailFocus(); return false; }
+            var scope = navigationScope();
+            if (scope !== document && scope !== document.fullscreenElement) return false;
+            var remembered = isSeriesDetailPath(startedPath) ? lastEpisodeBySeriesPath[startedPath] : null;
+            if (remembered) {
+                var match = null;
+                try { match = scope.querySelector(remembered); } catch (e) { match = null; }
+                if (match && isVisible(match) && qualifies(match)) {
+                    setFocus(match, { silent: true });
+                    cancelPendingDetailFocus();
+                    return true;
+                }
+            }
+            var target = preferredDetailFocus(scope);
+            if (target) {
+                setFocus(target, { silent: true });
+                cancelPendingDetailFocus();
+                return true;
+            }
+            var errorText = scope.querySelector('main .error-state, main [role="alert"]');
+            if (errorText && isVisible(errorText)) {
+                var fallback = preferredDetailErrorAction(scope);
+                if (fallback) {
+                    setFocus(fallback, { silent: true });
+                    cancelPendingDetailFocus();
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (tryFocus()) return;
+        var observer = new MutationObserver(function () {
+            tryFocus();
+        });
+        observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'aria-disabled', 'class', 'hidden'] });
+        var timer = setTimeout(cancelPendingDetailFocus, 15000);
+        pendingDetailFocus = { path: startedPath, observer: observer, timer: timer };
+    }
+
+    function saveScrollPosition(path) {
+        if (!path) return;
+        var main = document.querySelector('main,[role="main"],.workspace-body');
+        var scroller = (main && main.scrollHeight > main.clientHeight + 1) ? main : (document.scrollingElement || document.documentElement);
+        if (scroller) lastScrollByPath[path] = scroller.scrollTop || 0;
+    }
+
+    function restoreScrollPosition(path) {
+        if (!path || !Object.prototype.hasOwnProperty.call(lastScrollByPath, path)) return;
+        var savedTop = lastScrollByPath[path];
+        if (!savedTop || savedTop <= 0) return;
+        var main = document.querySelector('main,[role="main"],.workspace-body');
+        var scroller = (main && main.scrollHeight > main.clientHeight + 1) ? main : (document.scrollingElement || document.documentElement);
+        if (scroller && scroller.scrollTop === 0) {
+            try { scroller.scrollTo({ top: savedTop, behavior: 'instant' }); } catch (e) { scroller.scrollTop = savedTop; }
+        }
+    }
+
     function onRouteChange() {
         var path = location.pathname;
         if (path === lastPath) return;
+        exitArmedUntil = 0; // navigating resets double-press Back exit arm
+        saveScrollPosition(lastPath);
+        cancelPendingDetailFocus();
         var prev = liveRoute(lastPath);
         lastPath = path;
+        if (isMovieDetailPath(path) || isSeriesDetailPath(path)) {
+            startPendingDetailFocus(path);
+        } else {
+            setTimeout(function () { restoreScrollPosition(path); }, 80);
+        }
         var now = liveRoute(path);
         if (!now || now.category || (prev && prev.base === now.base)) return;
         var saved = storageGet(LAST_LIVE_KEY + now.base);
@@ -1140,6 +1376,8 @@
             releaseKeyboard(active);
         }
         if (dir) {
+            exitArmedUntil = 0;
+            cancelPendingDetailFocus();
             if (event.ctrlKey || event.altKey || event.metaKey) return;
             // A held key repeats every 50 ms, faster than a step through a long list: the
             // repeats that waited in the queue would keep moving focus after the key is released.
@@ -1285,6 +1523,19 @@
             }
             return;
         }
+        if (!event.__tvshellMapped && event.key !== 'Escape' && event.key !== 'BrowserBack') exitArmedUntil = 0;
+        if (!event.__tvshellMapped && !mappingCaptureActive && !isTextField(active) && !(active && active.isContentEditable) &&
+            !event.ctrlKey && !event.altKey && !event.metaKey && !PROTECTED_KEYS[event.key] &&
+            !document.querySelector('.cdk-overlay-pane [role="dialog"] input[type="password"]')) {
+            var mapped = findActionByKey(event.key, event.keyCode);
+            if (mapped && mapped.action !== 'back' && mapped.action !== 'menu') {
+                if (executeMappedAction(mapped.action)) {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    return;
+                }
+            }
+        }
         if (!isAndroid) {
             // Browser emulation of the remote's special keys.
             if (event.key === 'F9') { event.preventDefault(); api.back(); }
@@ -1367,10 +1618,12 @@
     api.back = function () {
         zapCount++;
         keyPresses++;
+        cancelPendingDetailFocus();
         var active = document.activeElement;
         // Open overlay (dialog, menu, select panel, bottom sheet, popover): Escape closes it.
         var pane = document.querySelector('.cdk-overlay-pane [role="dialog"],.cdk-overlay-pane [role="menu"],.cdk-overlay-pane [role="listbox"],.cdk-overlay-pane mat-bottom-sheet-container,.cdk-overlay-pane .mat-mdc-autocomplete-panel');
         if (pane) {
+            exitArmedUntil = 0;
             var target = active && pane.contains(active) ? active : pane;
             var ev = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true });
             ev.__tvshell = true;
@@ -1383,11 +1636,13 @@
         }
         var details = active && active.closest('[data-tv-inline-recovery] app-playback-diagnostic-panel details[open]');
         if (details) {
+            exitArmedUntil = 0;
             details.open = false;
             setFocus(details.querySelector('summary'));
             return true;
         }
         if (document.fullscreenElement) {
+            exitArmedUntil = 0;
             document.exitFullscreen().catch(function () { /* ignore */ });
             return true;
         }
@@ -1395,6 +1650,7 @@
         // itself a candidate, so it is excluded here; with nothing else to land
         // on (a bare player page) Back falls through to the page-level Back.
         if (active && (active.tagName === 'VIDEO' || active.tagName === 'AUDIO')) {
+            exitArmedUntil = 0;
             active.blur();
             lastRect = rectOf(active);
             if (!touchLayout && focusFirst(null, active)) return true;
@@ -1404,21 +1660,25 @@
         // aria-label, which is translated and overridden on detail pages.
         var headerBack = document.querySelector('[data-tv-back],.header-back,[data-test-id="workspace-header-back"]');
         if (headerBack && isVisible(headerBack) && !isDisabled(headerBack)) {
+            exitArmedUntil = 0;
             headerBack.click();
             scheduleRefocus();
             return true;
         }
         if (canGoBackInApp()) {
+            exitArmedUntil = 0;
             history.back(); // popstate decrements the fallback counter
             scheduleRefocus();
             return true;
         }
         var now = Date.now();
         if (now < exitArmedUntil) {
+            exitArmedUntil = 0;
+            document.querySelectorAll('video,audio').forEach(function (media) { try { media.pause(); } catch (e) { /* ignore */ } });
             native('exitApp');
             return true;
         }
-        exitArmedUntil = now + 2500;
+        exitArmedUntil = now + 2000;
         native('showExitHint');
         return false;
     };
@@ -1518,11 +1778,17 @@
         return false;
     };
 
-    /** Reset saved TV remote focus & category memory to defaults. */
+    /** Reset saved TV remote focus, scroll, category memory, and custom mappings to defaults. */
     api.resetRemotePreferences = function () {
         lastRect = null;
         lastRectByPath = {};
+        lastScrollByPath = {};
+        lastEpisodeBySeriesPath = {};
+        exitArmedUntil = 0;
+        cancelPendingDetailFocus();
+        customMappings = defaultMappings();
         try {
+            localStorage.removeItem(MAPPINGS_STORAGE_KEY);
             var keys = [];
             for (var i = 0; i < localStorage.length; i++) {
                 var k = localStorage.key(i);
@@ -1531,6 +1797,81 @@
             keys.forEach(function (k) { localStorage.removeItem(k); });
         } catch (e) { /* ignore */ }
         return true;
+    };
+
+    api.getRemoteMappings = function () {
+        var rows = [];
+        for (var i = 0; i < REMOTE_ACTIONS.length; i++) {
+            var meta = REMOTE_ACTIONS[i];
+            var cur = customMappings[meta.action];
+            rows.push({
+                action: meta.action,
+                label: meta.label,
+                key: cur ? cur.key : '',
+                keyCode: cur ? cur.keyCode : 0,
+                defaultKey: meta.defaultKey,
+                defaultKeyCode: meta.defaultKeyCode
+            });
+        }
+        return rows;
+    };
+
+    api.setRemoteMapping = function (action, key, keyCode, force) {
+        var meta = actionMeta(action);
+        if (!meta) return { ok: false, error: 'unknown-action' };
+        if (key && PROTECTED_KEYS[key]) return { ok: false, error: 'protected-key' };
+        if (!key) {
+            delete customMappings[action];
+            saveMappings();
+            return { ok: true };
+        }
+        var existing = findActionByKey(key, keyCode);
+        if (existing && existing.action !== action) {
+            if (!force) {
+                return { ok: false, error: 'conflict', conflictWith: { action: existing.action, label: existing.label } };
+            }
+            delete customMappings[existing.action];
+        }
+        customMappings[action] = { key: String(key), keyCode: Number(keyCode) || 0 };
+        saveMappings();
+        return { ok: true };
+    };
+
+    api.resetRemoteMappings = function () {
+        customMappings = defaultMappings();
+        try { localStorage.removeItem(MAPPINGS_STORAGE_KEY); } catch (e) { /* ignore */ }
+        return api.getRemoteMappings();
+    };
+
+    api.setMappingCaptureActive = function (active) {
+        mappingCaptureActive = !!active;
+        return mappingCaptureActive;
+    };
+
+    api.describeKeyAction = function (key, keyCode) {
+        if (PROTECTED_KEYS[key]) {
+            var labels = { ArrowUp: 'Move Up (Protected)', ArrowDown: 'Move Down (Protected)', ArrowLeft: 'Move Left (Protected)', ArrowRight: 'Move Right (Protected)', Enter: 'OK / Select (Protected)' };
+            return { action: 'navigation', label: labels[key] || key, recognized: true, isProtected: true };
+        }
+        var mapped = findActionByKey(key, keyCode);
+        if (mapped) return { action: mapped.action, label: mapped.label, recognized: true, isProtected: false };
+        if (/^[0-9]$/.test(String(key || ''))) return { action: 'digit', label: 'Numeric Input (' + key + ')', recognized: true, isProtected: false };
+        return { action: '', label: 'Unassigned', recognized: false, isProtected: false };
+    };
+
+    api.handleMappedKey = function (key, keyCode) {
+        var ev = new KeyboardEvent('keydown', { key: key, code: key, bubbles: true, cancelable: true });
+        ev.__tvshellMapped = true;
+        try {
+            Object.defineProperty(ev, 'keyCode', { get: function () { return Number(keyCode) || 0; } });
+            Object.defineProperty(ev, 'which', { get: function () { return Number(keyCode) || 0; } });
+        } catch (e) { /* ignore */ }
+        (document.activeElement || document.body).dispatchEvent(ev);
+        if (mappingCaptureActive) return true;
+        var active = document.activeElement;
+        if (isTextField(active) || (active && active.isContentEditable)) return false;
+        var mapped = findActionByKey(key, keyCode);
+        return mapped ? executeMappedAction(mapped.action) : false;
     };
 
     var KEY_CODES = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Enter: 13 };
@@ -2129,7 +2470,21 @@
             for (var i = 0; i < previous.length; i++) if (previous[i] !== t) previous[i].classList.remove(FOCUS_CLASS);
             paintFocus(t);
             lastRect = rectOf(t);
-            if (location.pathname) lastRectByPath[location.pathname] = lastRect;
+            if (location.pathname) {
+                lastRectByPath[location.pathname] = lastRect;
+                if (isSeriesDetailPath(location.pathname)) {
+                    var epId = t.getAttribute('data-episode-id') || (t.closest && t.closest('[data-episode-id]') && t.closest('[data-episode-id]').getAttribute('data-episode-id'));
+                    if (epId && window.CSS && CSS.escape) {
+                        lastEpisodeBySeriesPath[location.pathname] = '[data-episode-id="' + CSS.escape(epId) + '"]';
+                    } else if (t.getAttribute('data-test-id')) {
+                        lastEpisodeBySeriesPath[location.pathname] = '[data-test-id="' + t.getAttribute('data-test-id') + '"]';
+                    }
+                }
+            }
+        }, true);
+        // User click/tap cancels any pending async detail focus so we never steal focus.
+        document.addEventListener('pointerdown', function () {
+            cancelPendingDetailFocus();
         }, true);
         // When the focused element disappears (virtual scroll recycling, route
         // change), re-establish focus near the previous position.

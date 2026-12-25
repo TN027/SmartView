@@ -294,20 +294,25 @@
                         </div>
                     </div>
                 </div>
-                <app-grid-list
-                    class="live-all-items-grid app-scrollbar"
+                <div
+                    class="live-all-items-list app-scrollbar"
                     appInfiniteScroll
                     [infiniteHasMore]="liveRootHasMore()"
                     [infiniteItemCount]="liveRootItems().length"
                     [infiniteResetKey]="'live-root'"
                     (infiniteLoadMore)="onLiveRootLoadMore()"
-                    [isLoading]="isSelectedTypeContentLoading()"
-                    [items]="liveRootItems()"
-                    [searchTerm]="workspaceSearchTerm()"
-                    [variant]="'logo'"
-                    [type]="'live'"
-                    (itemClicked)="onLiveRootItemClick($event)"
-                />
+                >
+                    @for (item of liveRootItems(); track item['stream_id'] ?? item['id'] ?? $index) {
+                        <app-channel-list-item
+                            [name]="$any(item['name'] ?? item['title'] ?? '')"
+                            [logo]="$any(item['stream_icon'] ?? item['poster_url'] ?? '')"
+                            [showProgramInfoButton]="false"
+                            (clicked)="onLiveRootItemClick(item)"
+                            (activated)="onLiveRootItemClick(item)"
+                            (keyboardActivated)="onLiveRootItemClick(item)"
+                        />
+                    }
+                </div>
             </div>
         }
     } @else if (isSidebarCollapsed()) {

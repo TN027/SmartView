@@ -200,6 +200,18 @@
         </div>
     </section>
 
+    <section class="settings-section">
+        <div class="settings-section__header">
+            <h2>Content Visibility & Restrictions</h2>
+        </div>
+        <div class="settings-card">
+            <app-settings-parental-content
+                [enabled]="enabled()"
+                [unlocked]="unlocked()"
+            />
+        </div>
+    </section>
+
     <div class="settings-foot">
         <span>{{ 'SETTINGS.PARENTAL_LOCK.DISCLAIMER' | translate }}</span>
     </div>

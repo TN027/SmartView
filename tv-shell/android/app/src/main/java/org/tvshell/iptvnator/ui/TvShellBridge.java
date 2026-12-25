@@ -89,7 +89,7 @@ final class TvShellBridge {
                 }
                 break;
             case "exitApp":
-                activity.finishAffinity();
+                activity.exitApp();
                 break;
             case "showExitHint":
                 activity.showExitHint();

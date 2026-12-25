@@ -60,7 +60,6 @@ import {
     MenuItemRadioCheckDirective,
     MenuItemRadioDirective,
 } from '../../menu-item-radio/menu-item-radio.directive';
-import { CategoryLockMenuComponent } from '../../category-lock-menu/category-lock-menu.component';
 import { CategoryRailHeaderComponent } from '../../category-rail-header/category-rail-header.component';
 import { ResizableDirective } from '../../resizable/resizable.directive';
 import {
@@ -115,7 +114,6 @@ interface FilteredGroupView {
         A11yModule,
         StateViewComponent,
         ChannelContextMenuComponent,
-        CategoryLockMenuComponent,
         CategoryRailHeaderComponent,
         ChannelScrollFocusDirective,
         ChannelListItemComponent,
@@ -321,8 +319,6 @@ export class GroupsViewComponent {
      */
     readonly selectedGroupChange = output<string | null>();
 
-    private readonly groupLockMenu =
-        viewChild<CategoryLockMenuComponent>('groupLockMenu');
     private groupLockKey: string | null = null;
 
     readonly isGroupSearchOpen = signal(false);

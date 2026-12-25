@@ -7,3 +7,4 @@ export * from './parental-lock-storage';
 export * from './parental-lock.service';
 export * from './parental-lock-external-launches';
 export * from './parental-lock-xtream-catalogs';
+export * from './parental-content-visibility.service';

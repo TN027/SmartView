@@ -36,30 +36,6 @@
             }}</span>
         }
     </div>
-    <mat-button-toggle-group
-        class="view-toggle"
-        [value]="viewMode()"
-        [attr.aria-label]="'CHANNELS.ALL_CHANNELS' | translate"
-        hideSingleSelectionIndicator
-        (change)="setViewMode($event.value)"
-    >
-        <mat-button-toggle
-            value="grid"
-            data-view-mode="grid"
-            [aria-label]="'PORTALS.GRID_VIEW' | translate"
-        >
-            <mat-icon>grid_view</mat-icon
-            ><span>{{ 'PORTALS.GRID_VIEW' | translate }}</span>
-        </mat-button-toggle>
-        <mat-button-toggle
-            value="list"
-            data-view-mode="list"
-            [aria-label]="'PORTALS.LIST_VIEW' | translate"
-        >
-            <mat-icon>view_list</mat-icon
-            ><span>{{ 'PORTALS.LIST_VIEW' | translate }}</span>
-        </mat-button-toggle>
-    </mat-button-toggle-group>
 </div>
 @if (loading()) {
     <div class="all-items-progress" role="status">
@@ -79,25 +55,12 @@
     [attr.aria-busy]="loading()"
     [infiniteHasMore]="hasMoreItems()"
     [infiniteItemCount]="visibleChannels().length"
-    [infiniteResetKey]="searchTerm() + ':' + viewMode()"
+    [infiniteResetKey]="searchTerm()"
     [infiniteAppending]="loading()"
     (infiniteLoadMore)="loadMore()"
     (scroll)="previewRefreshRequested.emit()"
 >
-    @if (viewMode() === 'grid') {
-        <app-grid-list
-            class="all-items-grid"
-            [isLoading]="loading()"
-            [items]="visibleGridItems()"
-            [searchTerm]="searchTerm()"
-            [showEpg]="showEpg()"
-            [epgLoading]="epgLoading()"
-            [activateOnDoubleClick]="settingsStore.openStreamOnDoubleClick()"
-            variant="logo"
-            type="live"
-            (itemClicked)="onItemClicked($event)"
-        />
-    } @else if (loading()) {
+    @if (loading()) {
         <app-channel-list-skeleton
             [count]="12"
             [showEpg]="showEpg()"

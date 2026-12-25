@@ -47,6 +47,7 @@ import {
 } from '@iptvnator/ui/components';
 import {
     EpgPreferencesService,
+    ParentalContentVisibilityService,
     ParentalLockService,
     PlaylistsService,
     RecordingsService,
@@ -208,6 +209,7 @@ export class StalkerLiveStreamLayoutComponent
     readonly stalkerStore = inject(StalkerStore);
     private readonly router = inject(Router, { optional: true });
     private readonly parentalLock = inject(ParentalLockService);
+    private readonly contentVisibility = inject(ParentalContentVisibilityService, { optional: true });
     private readonly playlistService = inject(PlaylistsService);
     private readonly hostElement = inject(ElementRef<HTMLElement>);
     private readonly dialog = inject(MatDialog);
@@ -1352,27 +1354,35 @@ export class StalkerLiveStreamLayoutComponent
      */
     channelsForList(panelSearchTerm?: Signal<string>): StalkerItvChannel[] {
         const term = foldSearchText(panelSearchTerm?.().trim() ?? '');
+        let rows: StalkerItvChannel[];
         if (!term) {
             if (!panelSearchTerm) {
-                return this.visibleChannels();
+                rows = this.visibleChannels();
+            } else {
+                // The panel copy with a blank field shows the category as is:
+                // the sidebar's own search term stays out of it, or the panel
+                // would show an unexplained subset (or an empty state) under an
+                // empty search box. Only this copy owns the window, and it is
+                // cleared here rather than on the sidebar's every render.
+                this.panelSearch.clear();
+                rows = this.panelIdleChannels();
             }
-            // The panel copy with a blank field shows the category as is:
-            // the sidebar's own search term stays out of it, or the panel
-            // would show an unexplained subset (or an empty state) under an
-            // empty search box. Only this copy owns the window, and it is
-            // cleared here rather than on the sidebar's every render.
-            this.panelSearch.clear();
-            return this.panelIdleChannels();
+        } else {
+            // A new term renders a fresh result the user cannot have scrolled yet;
+            // once it is on screen, a result too short to overflow must still
+            // reach provider pagination (see checkIfNeedsMoreContent). Scheduled,
+            // not run here: this is called from the template.
+            if (term !== this.panelSearch.activeTerm()) {
+                setTimeout(() => this.checkIfNeedsMoreContent(), 100);
+            }
+            rows = this.panelSearch.rows(term, this.searchableChannels());
         }
-
-        // A new term renders a fresh result the user cannot have scrolled yet;
-        // once it is on screen, a result too short to overflow must still
-        // reach provider pagination (see checkIfNeedsMoreContent). Scheduled,
-        // not run here: this is called from the template.
-        if (term !== this.panelSearch.activeTerm()) {
-            setTimeout(() => this.checkIfNeedsMoreContent(), 100);
-        }
-        return this.panelSearch.rows(term, this.searchableChannels());
+        const pid = this.stalkerStore.currentPlaylist()?._id;
+        if (!pid || !this.contentVisibility) return rows;
+        this.contentVisibility.version();
+        return rows.filter(
+            (ch) => !this.contentVisibility!.isItemHidden(pid, 'live', ch.id)
+        );
     }
 
     /**

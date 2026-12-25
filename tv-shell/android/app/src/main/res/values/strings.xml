@@ -18,7 +18,7 @@
     <string name="settings_title">SmartView settings</string>
     <string name="done">Done</string>
     <string name="cannot_open_link">No app can open this link.</string>
-    <string name="press_back_again">Press Back again to exit</string>
+    <string name="press_back_again">Press Back again to exit SmartView.</string>
     <string name="no_external_player">No video player app found. Install VLC for Android.</string>
     <string name="external_prompt_title">Open in another player?</string>
     <string name="external_prompt_title_error">This stream cannot be played here</string>

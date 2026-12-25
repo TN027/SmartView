@@ -296,13 +296,6 @@
     (details)="openChannelDetails()"
 />
 
-<app-category-lock-menu
-    #groupLockMenu
-    lockLabelKey="PARENTAL_LOCK.LOCK_GROUP"
-    unlockLabelKey="PARENTAL_LOCK.UNLOCK_GROUP"
-    (toggleRequested)="onGroupLockToggle($event)"
-/>
-
 <ng-template #groupsNav let-popover="popover">
     <div class="groups-nav-shell">
         <app-category-rail-header

@@ -879,6 +879,18 @@ public class MainActivity extends ComponentActivity {
             case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
                 if (action == KeyEvent.ACTION_DOWN) media("fastforward");
                 return true;
+            case KeyEvent.KEYCODE_PROG_RED:
+                return dispatchCustomKey(event, "ColorF0Red", 403);
+            case KeyEvent.KEYCODE_PROG_GREEN:
+                return dispatchCustomKey(event, "ColorF1Green", 404);
+            case KeyEvent.KEYCODE_PROG_YELLOW:
+                return dispatchCustomKey(event, "ColorF2Yellow", 405);
+            case KeyEvent.KEYCODE_PROG_BLUE:
+                return dispatchCustomKey(event, "ColorF3Blue", 406);
+            case KeyEvent.KEYCODE_GUIDE:
+                return dispatchCustomKey(event, "Guide", 458);
+            case KeyEvent.KEYCODE_INFO:
+                return dispatchCustomKey(event, "Info", 457);
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
             case KeyEvent.KEYCODE_NUMPAD_ENTER:
@@ -951,8 +963,29 @@ public class MainActivity extends ComponentActivity {
         return true;
     }
 
+    private boolean dispatchCustomKey(KeyEvent event, String jsKey, int jsKeyCode) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            if (pageReady && webView != null) {
+                js("window.__tvShell && window.__tvShell.handleMappedKey && window.__tvShell.handleMappedKey("
+                    + JSONObject.quote(jsKey) + "," + jsKeyCode + ")");
+            }
+            return true;
+        }
+        return event.getAction() == KeyEvent.ACTION_UP;
+    }
+
     private void media(String action) {
         js("window.__tvShell && window.__tvShell.media('" + action + "')");
+    }
+
+    void exitApp() {
+        if (nativePlaybackId != null) {
+            String activeId = nativePlaybackId;
+            nativePlaybackId = null;
+            nativePlaybackContent = null;
+            NativePlayerActivity.finishRequest(activeId);
+        }
+        finishAffinity();
     }
 
     private void js(String script) {
