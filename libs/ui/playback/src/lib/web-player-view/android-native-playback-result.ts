@@ -169,7 +169,11 @@ export function createAndroidPlaybackResultListener(
             });
             if (handled) return;
         }
-        update({ ...session, pending: false, failed: data.failed });
+        update({
+            ...session,
+            pending: false,
+            failed: data.failed === true || wantsRetry,
+        });
         emitAndroidPlaybackUpdates(data, session, {
             ...events,
             isCurrent: () => current()?.id === session.id,

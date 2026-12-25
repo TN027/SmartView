@@ -107,7 +107,8 @@ export function isAndroidNativePlayable(
     if (!url) return false;
     try {
         const { pathname, username, password } = url;
-        const path = decodeURIComponent(pathname.replace(/\/+$/, ''));
+        const path = safeDecodePathname(playback.streamUrl).replace(/\/+$/, '');
+        if (!pathname) return false;
         return (
             !username &&
             !password &&

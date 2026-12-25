@@ -18,6 +18,19 @@
     color: var(--app-body-color);
 }
 
+.pin-dialog__keypad {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.pin-dialog__key {
+    min-height: 44px;
+    font-size: 16px;
+    font-weight: 600;
+}
+
 @keyframes pin-dialog-shake {
     0%,
     100% {

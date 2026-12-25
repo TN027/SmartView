@@ -89,6 +89,8 @@ export class ParentalLockPinDialogComponent {
     readonly pin = signal('');
     readonly confirmation = signal('');
     readonly busy = signal(false);
+    readonly activeKeypadField = signal<PinDialogField>('pin');
+    readonly keypadDigits = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
     /** Wrong PIN or cooldown, shown on the PIN field. */
     readonly error = signal<string | null>(null);
     readonly shake = signal<PinDialogField | null>(null);
@@ -175,16 +177,48 @@ export class ParentalLockPinDialogComponent {
     }
 
     onPinInput(value: string): void {
+        this.activeKeypadField.set('pin');
         this.pin.set(value.replace(/\D/g, '').slice(0, this.maxLength));
         this.error.set(null);
         this.clearRefusal('pin');
     }
 
     onConfirmationInput(value: string): void {
+        this.activeKeypadField.set('confirmation');
         this.confirmation.set(
             value.replace(/\D/g, '').slice(0, this.maxLength)
         );
         this.clearRefusal('confirmation');
+    }
+
+    onKeypadDigit(digit: string): void {
+        if (this.busy() || this.inCooldown()) return;
+        const field = this.isSetMode() ? this.activeKeypadField() : 'pin';
+        if (field === 'confirmation') {
+            this.onConfirmationInput(this.confirmation() + digit);
+        } else {
+            this.onPinInput(this.pin() + digit);
+        }
+    }
+
+    onKeypadBackspace(): void {
+        if (this.busy() || this.inCooldown()) return;
+        const field = this.isSetMode() ? this.activeKeypadField() : 'pin';
+        if (field === 'confirmation') {
+            this.onConfirmationInput(this.confirmation().slice(0, -1));
+        } else {
+            this.onPinInput(this.pin().slice(0, -1));
+        }
+    }
+
+    onKeypadClear(): void {
+        if (this.busy() || this.inCooldown()) return;
+        const field = this.isSetMode() ? this.activeKeypadField() : 'pin';
+        if (field === 'confirmation') {
+            this.onConfirmationInput('');
+        } else {
+            this.onPinInput('');
+        }
     }
 
     /**

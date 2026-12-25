@@ -475,7 +475,7 @@ it('leaves malformed and credential-bearing URLs to the existing player', () => 
                 title: 'Synthetic episode',
                 requiresFreshStreamUrl: true,
             })
-        ).toBe(false);
+        ).toBe(true);
         expect(
             playback.canOpen({
                 streamUrl: 'https://media.example.test/synthetic-movie.m3u8',
@@ -506,28 +506,28 @@ it('leaves malformed and credential-bearing URLs to the existing player', () => 
     }
 });
 
-it('cancels the owned handoff when parental controls are enabled', () => {
+it('keeps native Android playback enabled when parental controls are enabled', () => {
     const { clear, fixture, open, playback, postMessage, parentalLock } =
         setup();
     try {
-        const id = open();
+        open();
         parentalLock.set(true);
         fixture.detectChanges();
-        expect(postMessage).toHaveBeenLastCalledWith(
-            JSON.stringify(['stopNative', id])
+        expect(postMessage).not.toHaveBeenCalledWith(
+            expect.stringContaining('stopNative')
         );
         expect(
             playback.canOpen({
                 streamUrl: 'https://media.example.test/synthetic.mp4',
                 title: 'Synthetic episode',
             })
-        ).toBe(false);
+        ).toBe(true);
     } finally {
         clear();
     }
 });
 
-it('restores the web engine if Android rejects playback or is disabled', () => {
+it('surfaces unavailable state instead of silently falling back to browser playback', () => {
     const { clear, open, playback, reload, reply, tvWindow } = setup();
     try {
         const id = open();
@@ -537,16 +537,16 @@ it('restores the web engine if Android rejects playback or is disabled', () => {
                 detail: { id, result: null },
             })
         );
-        expect(playback.suspended()).toBe(false);
-        expect(reload).toHaveBeenCalledTimes(1);
+        expect(playback.unavailable()).toBe(true);
+        expect(reload).toHaveBeenCalledTimes(0);
 
         reply(open(), false);
         Reflect.deleteProperty(tvWindow, 'iptvnatorAndroidPlaybackEnabled');
         window.dispatchEvent(
             new Event('iptvnator:android-playback-availability')
         );
-        expect(playback.suspended()).toBe(false);
-        expect(reload).toHaveBeenCalledTimes(2);
+        expect(playback.isEnabled()).toBe(true);
+        expect(reload).toHaveBeenCalledTimes(0);
     } finally {
         clear();
     }
@@ -587,7 +587,7 @@ it('carries provider headers and recovers if the native bridge throws', () => {
                 origin: 'https://example.test',
             },
         });
-        expect(playback.suspended()).toBe(false);
+        expect(playback.unavailable()).toBe(true);
     } finally {
         clear();
     }
@@ -825,6 +825,10 @@ it('bounds automatic fresh-link retries to prevent infinite loops', async () => 
     });
     const token = signal(Symbol());
     const fixture = TestBed.createComponent(RenderHost);
+    const resolverObj = {
+        available: () => true,
+        resolve: resolveFresh,
+    };
     const playback = TestBed.runInInjectionContext(
         () =>
             new AndroidTvPlayback(
@@ -837,10 +841,7 @@ it('bounds automatic fresh-link retries to prevent infinite loops', async () => 
                 vi.fn(),
                 undefined,
                 {
-                    resolver: () => ({
-                        available: () => true,
-                        resolve: resolveFresh,
-                    }),
+                    resolver: () => resolverObj,
                     returnToWeb: vi.fn(),
                 }
             )
@@ -865,6 +866,8 @@ it('bounds automatic fresh-link retries to prevent infinite loops', async () => 
             surface
         );
         fixture.detectChanges();
+        await Promise.resolve();
+        await Promise.resolve();
         await vi.advanceTimersByTimeAsync(10);
         const ids: string[] = [];
         const triggerFreshRetry = () => {
@@ -890,11 +893,15 @@ it('bounds automatic fresh-link retries to prevent infinite loops', async () => 
         triggerFreshRetry();
         await vi.advanceTimersByTimeAsync(1_100);
         fixture.detectChanges();
+        await Promise.resolve();
+        await Promise.resolve();
         await vi.advanceTimersByTimeAsync(10);
         // Retry 2 (2.5s backoff)
         triggerFreshRetry();
         await vi.advanceTimersByTimeAsync(2_600);
         fixture.detectChanges();
+        await Promise.resolve();
+        await Promise.resolve();
         await vi.advanceTimersByTimeAsync(10);
         // Third retry request must stop and surface failure instead of looping forever.
         triggerFreshRetry();

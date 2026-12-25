@@ -79,12 +79,13 @@ public class Prefs {
         prefs.edit().putInt(KEY_LAYOUT_WIDTH, width).apply();
     }
 
+    /** Always use built-in native Android Media3 ExoPlayer regardless of legacy preferences. */
     public boolean nativePlayback() {
-        return prefs.getBoolean(KEY_NATIVE_PLAYBACK, true);
+        return true;
     }
 
     public void setNativePlayback(boolean enabled) {
-        prefs.edit().putBoolean(KEY_NATIVE_PLAYBACK, enabled).apply();
+        prefs.edit().putBoolean(KEY_NATIVE_PLAYBACK, true).apply();
     }
 
     /** Offer the external player when the browser player cannot play a stream (off by default: native player first). */

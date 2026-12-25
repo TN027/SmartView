@@ -112,18 +112,9 @@ export class AndroidTvPlayback {
         effect(() => {
             const session = this.session();
             const owned = this.ownedSession();
-            const lockedNative =
-                session?.refresh !== 'web' && this.parentalLock?.enabled();
-            if (owned?.fresh && lockedNative) {
-                this.session.set({
-                    ...owned,
-                    pending: false,
-                    refresh: undefined,
-                    fresh: false,
-                });
-                if (owned.pending) stopAndroidNativePlayback(window, owned.id);
-                untracked(() => this.freshLive?.returnToWeb());
-            } else if (session?.pending && (!owned || lockedNative)) {
+            // Parental controls gate content access via PIN / category locks —
+            // they must NEVER disable or kill the native Android playback engine.
+            if (session?.pending && !owned) {
                 this.releaseSession();
             }
             this.webRetry.flush(
@@ -208,7 +199,6 @@ export class AndroidTvPlayback {
         return (
             this.profile.canOpen() &&
             this.isShell &&
-            !this.parentalLock?.enabled() &&
             isAndroidNativePlayable(playback)
         );
     }
@@ -413,11 +403,7 @@ export class AndroidTvPlayback {
     private isCurrent(id: string): boolean {
         const session = this.ownedSession();
         if (!session && this.session()?.id === id) this.releaseSession();
-        return (
-            session?.pending === true &&
-            session.id === id &&
-            (session.refresh === 'web' || !this.parentalLock?.enabled())
-        );
+        return session?.pending === true && session.id === id;
     }
 
     returnToWeb(): void {
@@ -466,8 +452,7 @@ export class AndroidTvPlayback {
         if (
             !launch ||
             launch.owner !== session.owner ||
-            !this.enabled() ||
-            this.parentalLock?.enabled()
+            !this.enabled()
         ) {
             return false;
         }
@@ -501,7 +486,6 @@ export class AndroidTvPlayback {
             if (
                 this.currentOwner() !== launch.owner ||
                 !this.enabled() ||
-                this.parentalLock?.enabled() ||
                 this.pending()
             ) {
                 return;

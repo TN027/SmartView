@@ -1389,7 +1389,8 @@
                 });
                 return true;
             }
-            return api.openExternal();
+            revealPlayerControls(active);
+            return true;
         }
         var keyboard = new KeyboardEvent('keydown', { key: 'ContextMenu', code: 'ContextMenu', bubbles: true, cancelable: true });
         if (active.dispatchEvent(keyboard)) {
@@ -1427,10 +1428,39 @@
             case 'stop': media.pause(); try { media.currentTime = 0; } catch (e) { /* live */ } break;
             case 'rewind': try { media.currentTime = Math.max(0, media.currentTime - 15); } catch (e) { /* live */ } break;
             case 'fastforward': try { media.currentTime = media.currentTime + 30; } catch (e) { /* live */ } break;
+            case 'channelup':
+            case 'next': {
+                var nextBtn = document.querySelector('[data-test-id="next-channel"],[data-test-id="next-episode"],[aria-label*="Next" i]');
+                if (nextBtn && isVisible(nextBtn) && !isDisabled(nextBtn)) { nextBtn.click(); return true; }
+                return false;
+            }
+            case 'channeldown':
+            case 'previous': {
+                var prevBtn = document.querySelector('[data-test-id="previous-channel"],[data-test-id="previous-episode"],[aria-label*="Previous" i]');
+                if (prevBtn && isVisible(prevBtn) && !isDisabled(prevBtn)) { prevBtn.click(); return true; }
+                return false;
+            }
             default: return false;
         }
         revealPlayerControls(media);
         return true;
+    };
+
+    /** Direct Settings access from the TV remote Settings key (no dashboard detour). */
+    api.openSettings = function () {
+        var settingsLink = document.querySelector('a[href*="/workspace/settings"]');
+        if (settingsLink && isVisible(settingsLink)) {
+            settingsLink.click();
+            scheduleRefocus();
+            return true;
+        }
+        if (location.pathname !== '/workspace/settings/general') {
+            history.pushState({}, '', '/workspace/settings/general');
+            window.dispatchEvent(new PopStateEvent('popstate'));
+            scheduleRefocus();
+            return true;
+        }
+        return false;
     };
 
     var KEY_CODES = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Enter: 13 };

@@ -34,6 +34,7 @@
                     [disabled]="busy() || inCooldown()"
                     [errorStateMatcher]="pinErrorState"
                     [ngModel]="pin()"
+                    (focus)="activeKeypadField.set('pin')"
                     (ngModelChange)="onPinInput($event)"
                     (keydown.enter)="onPinEnter($event)"
                     name="pin"
@@ -63,6 +64,7 @@
                         [disabled]="busy()"
                         [errorStateMatcher]="confirmationErrorState"
                         [ngModel]="confirmation()"
+                        (focus)="activeKeypadField.set('confirmation')"
                         (ngModelChange)="onConfirmationInput($event)"
                         name="confirmation"
                     />
@@ -72,6 +74,56 @@
                     {{ 'PARENTAL_LOCK.PIN_DIALOG.NO_RECOVERY' | translate }}
                 </p>
             }
+
+            <div
+                class="pin-dialog__keypad"
+                role="group"
+                aria-label="PIN numeric keypad"
+            >
+                @for (digit of keypadDigits; track digit) {
+                    <button
+                        mat-stroked-button
+                        type="button"
+                        class="pin-dialog__key"
+                        [attr.data-test-id]="'parental-pin-key-' + digit"
+                        [disabled]="busy() || inCooldown()"
+                        (click)="onKeypadDigit(digit)"
+                    >
+                        {{ digit }}
+                    </button>
+                }
+                <button
+                    mat-stroked-button
+                    type="button"
+                    class="pin-dialog__key"
+                    data-test-id="parental-pin-key-clear"
+                    [disabled]="busy() || inCooldown()"
+                    (click)="onKeypadClear()"
+                >
+                    C
+                </button>
+                <button
+                    mat-stroked-button
+                    type="button"
+                    class="pin-dialog__key"
+                    data-test-id="parental-pin-key-0"
+                    [disabled]="busy() || inCooldown()"
+                    (click)="onKeypadDigit('0')"
+                >
+                    0
+                </button>
+                <button
+                    mat-stroked-button
+                    type="button"
+                    class="pin-dialog__key"
+                    data-test-id="parental-pin-key-back"
+                    aria-label="Backspace"
+                    [disabled]="busy() || inCooldown()"
+                    (click)="onKeypadBackspace()"
+                >
+                    ⌫
+                </button>
+            </div>
         </div>
         <div appDialogFooter>
             <button

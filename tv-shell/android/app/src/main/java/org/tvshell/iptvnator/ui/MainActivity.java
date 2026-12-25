@@ -855,6 +855,27 @@ public class MainActivity extends ComponentActivity {
             case KeyEvent.KEYCODE_MEDIA_REWIND:
                 if (action == KeyEvent.ACTION_DOWN) media("rewind");
                 return true;
+            case KeyEvent.KEYCODE_SETTINGS:
+                if (action == KeyEvent.ACTION_UP && !event.isCanceled()) {
+                    if (pageReady && webView != null) {
+                        js("window.__tvShell && window.__tvShell.openSettings ? window.__tvShell.openSettings() : false");
+                    } else {
+                        openSettings();
+                    }
+                }
+                return true;
+            case KeyEvent.KEYCODE_CHANNEL_UP:
+                if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) media("channelup");
+                return true;
+            case KeyEvent.KEYCODE_CHANNEL_DOWN:
+                if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) media("channeldown");
+                return true;
+            case KeyEvent.KEYCODE_MEDIA_NEXT:
+                if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) media("next");
+                return true;
+            case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+                if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) media("previous");
+                return true;
             case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
                 if (action == KeyEvent.ACTION_DOWN) media("fastforward");
                 return true;

@@ -185,8 +185,8 @@ public class SettingsActivity extends Activity {
         });
 
         CompoundButton nativePlayback = findViewById(R.id.native_playback);
-        nativePlayback.setChecked(prefs.nativePlayback());
-        nativePlayback.setOnCheckedChangeListener((button, checked) -> prefs.setNativePlayback(checked));
+        nativePlayback.setChecked(true);
+        nativePlayback.setEnabled(false);
 
         // External player on playback error
         CompoundButton prompt = findViewById(R.id.prompt_external);
