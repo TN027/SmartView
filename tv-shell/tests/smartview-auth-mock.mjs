@@ -54,12 +54,12 @@ export async function mockSmartViewAuth(target) {
                         settings: {
                             purchase_price: '',
                             currency: 'INR',
-                            upi_id: 'ravipatidar.patel-1@oksbi',
-                            upi_payee_name: 'SmartView',
-                            qr_code_url: '',
+                            whatsapp_number: '+91 6353017537',
+                            whatsapp_url: 'https://wa.me/916353017537',
+                            approval_message: 'Automated test mode.',
                             payment_instructions: 'Automated test mode.',
                             allow_payment_proof: false,
-                            support_contact: 'Made by Ravi Patidar',
+                            support_contact: 'Developed by RaviPatidar',
                             min_supported_version: '1.0.0',
                             latest_app_version: '1.0.0',
                             update_message: '',
@@ -104,7 +104,9 @@ export async function mockSmartViewAuth(target) {
                     }
                     const nonce = randomUUID();
                     const now = Date.now();
-                    challenges.set(body.device_id, nonce);
+                    // Key by nonce (matching D1 device_challenges) so concurrent
+                    // verify / permissions / iptv-config challenges never overwrite each other.
+                    challenges.set(nonce, body.device_id);
                     return reply({
                         ok: true,
                         nonce,
@@ -115,9 +117,9 @@ export async function mockSmartViewAuth(target) {
 
                 case '/api/device/verify': {
                     const spki = devices.get(body.device_id);
-                    const nonce = challenges.get(body.device_id);
+                    const challengeDevice = challenges.get(body.nonce);
 
-                    if (!spki || !nonce || nonce !== body.nonce) {
+                    if (!spki || !body.nonce || challengeDevice !== body.device_id) {
                         return reply({ ok: false, error: 'Invalid challenge' }, 403);
                     }
 
@@ -133,14 +135,15 @@ export async function mockSmartViewAuth(target) {
                         { name: 'ECDSA', hash: 'SHA-256' },
                         deviceKey,
                         Buffer.from(body.challenge_signature, 'base64'),
-                        Buffer.from(`${body.device_id}:${nonce}`)
+                        Buffer.from(`${body.device_id}:${body.nonce}`)
                     );
 
                     if (!valid) {
                         return reply({ ok: false, error: 'Bad signature' }, 403);
                     }
 
-                    challenges.delete(body.device_id);
+                    challenges.delete(body.nonce);
+                    const nonce = body.nonce;
 
                     const now = Date.now();
                     const payload = {
@@ -188,6 +191,28 @@ export async function mockSmartViewAuth(target) {
                         currency: 'INR',
                     });
                 }
+
+                case '/api/device/permissions':
+                    challenges.delete(body.nonce);
+                    return reply({
+                        ok: true,
+                        unchanged: true,
+                        permission_revision: 0,
+                        managed_only: false,
+                        display_mode: '',
+                        config_revision: 0,
+                        catalog_refresh_requests: [],
+                    });
+
+                case '/api/device/iptv-config':
+                    challenges.delete(body.nonce);
+                    return reply({
+                        ok: true,
+                        unchanged: true,
+                        config_revision: 0,
+                        managed_only: false,
+                        sources: [],
+                    });
 
                 default:
                     return reply({ ok: false, error: 'Not mocked' }, 404);

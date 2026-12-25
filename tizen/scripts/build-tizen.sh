@@ -110,8 +110,7 @@ const requiredStrings = [
   "http://tizen.org/privilege/tv.inputdevice",
   "http://developer.samsung.com/privilege/avplay",
   "<name>SmartView</name>",
-  "Ravi Patidar",
-  "TN027",
+  "Developed by RaviPatidar",
 ];
 for (const token of requiredStrings) {
   if (!xml.includes(token)) {
